@@ -1,70 +1,167 @@
-# 🍌 Afterclass — Amity University Kolkata
+<div align="center">
 
-> *"Amity placement cell ke jhoothe promises aur official WhatsApp groups ke 1000 spam notifications se thak chuke ho? Welcome to Afterclass, bsdk."*
+# 🍌 Afterclass Super — Campus Control Center
 
-Afterclass is the high-energy student commons built specifically for **Amity University Kolkata**. Kyunki college ka official portal dekh kar lagta hai 2004 mein kisi ke chacha ne dial-up internet par CSS bhool kar banaya tha. Aur important fest circulars? Wo toh 500 "Good Morning Beta 🙏" forwards ke neeche dafan ho jaate hain.
+**Unified Super Admin, Club Leader & Dhanda Owner Portal for Amity University Kolkata**
 
-Built by students, managed by students, and powered with zero corporate nautanki by the bhaiyas at **[wyrcan.io](https://wyrcan.io)**.
+[![Next.js](https://img.shields.io/badge/Next.js-16.4.6-black?style=for-the-badge&logo=next.js)](https://nextjs.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-Python%203.12-009688?style=for-the-badge&logo=fastapi)](https://fastapi.tiangolo.com/)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind%20CSS-v4-38BDF8?style=for-the-badge&logo=tailwindcss)](https://tailwindcss.com/)
+[![SQLite & Supabase](https://img.shields.io/badge/Database-SQLite%20%2B%20Supabase-3ECF8E?style=for-the-badge&logo=supabase)](https://supabase.com/)
 
----
-
-## ⚡ Yeh Karta Kya Hai? (Features)
-
-- **🎪 Fests & Auditions Feed** — Konse lawn mein open mic hai, kahan hackathon chal raha hai, aur AmiFIESTA ke passes kaise milenge. Sab verified, zero fake hype.
-- **🎭 Student-Led Clubs Directory** — Cadence, Turing, E-Cell, NatyaRang se lekar Aperture tak. Kaun kab recruit kar raha hai direct apply link ke saath. Koi botla admin ka permission nahi chahiye.
-- **📢 The Uncensored Campus Gazette** — Notice board with actual dates and news. "Posted by Deepak Kalal" level honesty, no college PR sugarcoating.
-- **💼 Real Off-Campus Opportunities** — Real internships, hackathons, and open-source gigs. Hum placement cell ki tarah 1.5 LPA cold-calling sales roles chipka kar "100% Placement Record" ka dhol nahi peet-te.
-- **🍌 Choto Bantu AI 2.0** — Tumhara Amity campus companion. Poocho fest kab hai, auditions kahan hain, ya Major Arterial Road canteen mein kya khana layak hai.
-- **🏎️ Butter-Smooth Kinetic UI** — Lenis smooth scroll, GSAP reveals, and signature crimson vibes (`#E11D48`). Aankhon ko sukoon milega.
+</div>
 
 ---
 
-## 🛠️ Khaandaani Tech Stack
+## ✨ Overview
 
-| Thing | Kya Use Kiya | Kyun Use Kiya |
-|---|---|---|
-| **Framework** | Next.js 16 (App Router + Turbopack) | Kyunki fast hai aur hume wait karna pasand nahi |
-| **Styling** | Tailwind CSS + Custom Crimson Tokens | `#E11D48`, `#881337`, `#FFFDF5` |
-| **Animations** | GSAP (`ScrollTrigger`) + Lenis | Smooth scrolling taaki portfolio classy lage |
-| **Icons** | Lucide React | Clean, scalable icons |
-| **Minds Behind It** | [wyrcan.io](https://wyrcan.io) Studio | Amity ke apne bhaiyas |
+**Afterclass Super** is the dedicated administration, operations, and content-publishing workspace for the **Afterclass** campus ecosystem. It separates privileged management portals from the public student-facing website while keeping card previews (`MainEventCard`, `PhoneClubCard`, `DhandaCard`) 100% identical to the main portal.
+
+### 🎯 Three Role-Gated Portals
+
+| Portal | Route | Role | Key Capabilities |
+| :--- | :--- | :--- | :--- |
+| 👑 **Super Admin** | `/admin` | `superadmin` | Full platform control: approve/reject pending club events, **Manage Admin** (Club Admins & Dhanda Admins with contact details), **Social Media Hub**, Notices, Google Forms, API Keys, Razorpay Ledger, System Settings & Audit Logs. |
+| 🎯 **Club Leader Portal** | `/club-portal` | `club_lead`, `superadmin` | Form-based **Push Event** (Calendar Date Picker, Start/End Alarm-Clock Time Picker, Color Swatches, 4:5 & 16:9 Image Upload, live `MainEventCard` preview), **Manage My Club** (live `PhoneClubCard` preview with color customizer), Events History & **Afterclass Profile**. |
+| 🛍️ **Dhanda Owner Portal** | `/dhanda/portal` | `dhanda_vendor`, `superadmin` | **My Dhanda & 2 Images** (Circular Logo & Background Image dropzones, Explore pop-up details & clickable Website link, live `DhandaCard` preview), **Live Profile** (inline editable with green checkmarks), and **Afterclass Profile**. |
 
 ---
 
-## 🚀 Local Setup (Aukaat Check)
+## 🏗️ Architecture & Key Files
 
-Agli baar repo dekh kar mat sochna ki code run nahi hoga. Yeh 3 commands chalao:
+```text
+Afterclass-Super/
+├── frontend/                         # Next.js 16 App Router (Port 3000)
+│   ├── next.config.mjs               # Proxies /api/* -> FastAPI (/api/v1/*)
+│   └── src/
+│       ├── app/
+│       │   ├── login/page.jsx        # Full-screen split login with predefined test profiles
+│       │   ├── admin/page.jsx        # 👑 Super Admin Dashboard + Manage Admin + Event Approvals
+│       │   ├── club-portal/page.jsx  # 🎯 Club Leader Portal (Events, Club, History, Profile)
+│       │   └── dhanda/portal/page.jsx# 🛍️ Dhanda Owner Portal (2 Images, Live Profile, Profile)
+│       └── components/
+│           ├── MainEventCard.jsx     # Exact main-site event card with dynamic accentColor
+│           ├── PhoneClubCard.jsx     # Exact main-site club card with flip & accentColor
+│           ├── DhandaCard.jsx        # Exact main-site Dhanda card + compact mobile Explore modal
+│           └── SocialMediaHub.jsx    # Multi-platform composer + right-side API setup drawer
+├── backend/                          # FastAPI + SQLite + Supabase (Port 8100)
+│   ├── app/
+│   │   ├── main.py                   # FastAPI entrypoint & router registration
+│   │   ├── core/
+│   │   │   ├── config.py             # Pydantic settings from backend/.env
+│   │   │   ├── local_db.py           # Local SQLite persistence (events, notices, socials, audit, etc.)
+│   │   │   ├── security.py           # HMAC-signed session cookies & RBAC guards
+│   │   │   └── audit.py              # Admin mutation audit logger
+│   │   └── modules/
+│   │       ├── events/router.py      # Event CRUD, pending->approved workflow, Telegram webhook
+│   │       ├── socials/              # X/Twitter, Threads, LinkedIn, Reddit & Instagram integrations
+│   │       ├── clubs/, dhanda/, notices/, forms/, apikeys/, payments/, uploads/, admin.py
+│   └── tests/                        # Pytest integration suite (test_events, test_admin_actions, test_socials)
+└── scripts/
+    └── run-backend.mjs               # Cross-platform backend dev & test runner
+```
 
-```bash
-# 1. Clone maar lo
-git clone https://github.com/jsonMonkee/afterclass-repo.git
-cd afterclass-repo
+---
 
-# 2. Dependencies install karo (node_modules ka vajan sah lena)
+## 🔄 Event Approval Workflow
+
+1. **Submit (`club_lead`):** A Club Leader creates an event from `/club-portal` (`POST /api/v1/events`). It is saved in SQLite with `status = "pending"` and is hidden from the public `GET /api/v1/events` feed.
+2. **Review & Approve (`superadmin`):** Super Admins view all submissions in `/admin` → **Events Management** (`GET /api/v1/events?include_pending=true`) rendered with `<MainEventCard>`.
+3. **Go Live:** Clicking **Approve & Go Live** (`POST /api/v1/events/{event_id}/approve`) updates `status = "approved"`, making the event live on the public website.
+4. **Telegram / Form Webhook:** External bots can also submit events via `POST /api/v1/events/webhook` using the `X-Webhook-Token` header.
+
+---
+
+## ⚙️ Environment Configuration
+
+### 1. Backend (`backend/.env`)
+Copy `backend/.env.example` to `backend/.env` and configure as needed:
+
+```env
+APP_ENV=development
+FRONTEND_ORIGIN=http://localhost:3000
+AUTH_SESSION_SECRET=replace-with-a-long-random-secret
+AFTERCLASS_ENABLE_DEMO_ACCOUNTS=true
+
+# Optional: Event Webhook (Telegram Bot / Google Forms)
+EVENTS_WEBHOOK_SECRET=afterclass-events-webhook-secret
+
+# Optional: Supabase & Storage (required for remote DB & file uploads)
+SUPABASE_URL=
+SUPABASE_SECRET_KEY=
+SUPABASE_PUBLISHABLE_KEY=
+
+# Optional: Social Media Hub Live API Credentials (runs in Test/Demo mode if omitted)
+X_API_KEY=
+X_API_SECRET=
+X_ACCESS_TOKEN=
+X_ACCESS_TOKEN_SECRET=
+THREADS_ACCESS_TOKEN=
+THREADS_USER_ID=
+LINKEDIN_ACCESS_TOKEN=
+LINKEDIN_AUTHOR_URN=
+REDDIT_CLIENT_ID=
+REDDIT_CLIENT_SECRET=
+REDDIT_USERNAME=
+REDDIT_PASSWORD=
+INSTAGRAM_ACCESS_TOKEN=
+INSTAGRAM_USER_ID=
+```
+
+### 2. Frontend (`frontend/.env.local`)
+```env
+AFTERCLASS_API_URL=http://localhost:8100
+```
+
+---
+
+## 🚀 Running Locally
+
+```powershell
+# 1. Install frontend dependencies
 npm install
 
-# 3. Dev server chalao
+# 2. Set up Python virtual environment & install backend dependencies
+cd backend
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+cd ..
+
+# 3. Start FastAPI backend (port 8100)
+npm run backend:dev
+
+# 4. In a second terminal, start Next.js frontend (port 3000)
 npm run dev
 ```
 
-Browser kholo aur aukaat dekho: [`http://localhost:3000`](http://localhost:3000)
+---
+
+## 🧪 Testing & Verification
+
+```powershell
+# Backend targeted suite (Events, Admin Actions, Social Hub)
+cd backend
+.\.venv\Scripts\python.exe -m pytest tests/test_events.py tests/test_admin_actions.py tests/test_socials.py
+
+# Frontend production build
+cd frontend
+npm run build
+```
 
 ---
 
-## 🤝 Contribution (Code Aata Hai Toh Aao)
+## 🔑 Demo Login Profiles (`/login`)
 
-Agar tum Amity ke student ho aur sach mein code likhna aata hai (ChatGPT se prompt generate karke copy-paste karne ko coding nahi bolte, bhai):
-1. Repo fork karo.
-2. Branch banao (`feature/kuch-dhang-ka`).
-3. PR daal do.
-
-*Faltu UI break kiya ya console errors chhod diye toh PR direct closed with gaali.*
+| Role | Username | Password | Redirects To |
+| :--- | :--- | :--- | :--- |
+| 👑 **Super Admin** | `superadmin` | `wyrcan_superadmin_2026` | `/admin` |
+| 🎯 **Club Leader** | `club_turing` | `password123` | `/club-portal` |
+| 🛍️ **Dhanda Owner** | `vendor_ananya` | `password123` | `/dhanda/portal` |
 
 ---
 
-## ⚖️ Disclaimer
+## ☁️ Vercel Deployment Notes
 
-Yeh kisi official college administration ka software nahi hai. Yahan koi bureaucratic red tape nahi chalti. Sab student community handle karti hai.
-
-**Built with ♥, red bull, aur frustration by Amitians for Amity.**  
-*Afterclass nahi kiya toh kya kiya?*
+- Set the **Root Directory** in Vercel Project Settings to **`frontend`**.
+- Set **Framework Preset** to **`Next.js`**.
+- Configure `AFTERCLASS_API_URL` in Vercel **Environment Variables** to point to your deployed FastAPI backend URL.
