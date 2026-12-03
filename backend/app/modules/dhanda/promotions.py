@@ -57,18 +57,8 @@ def create_promotion(payload: PromotionCreate, request: Request) -> JSONResponse
         raise HTTPException(status_code=403, detail="Verified business account not found.")
     image_url = payload.imageUrl.strip() if payload.imageUrl else business.get("image_url")
     settings = get_settings()
-    if image_url:
-        valid_prefixes = [
-            "https://res.cloudinary.com/",
-            "https://images.unsplash.com/",
-        ]
-        if settings.supabase_url:
-            valid_prefixes.append(f"{settings.supabase_url}/storage/v1/object/public/")
-        is_valid_image = any(image_url.startswith(p) for p in valid_prefixes) or (
-            image_url.startswith("https://") and any(ext in image_url.lower() for ext in [".jpg", ".jpeg", ".png", ".webp", "/image/upload/"])
-        )
-        if not is_valid_image:
-            raise HTTPException(status_code=400, detail="Promotion image must be a valid uploaded image URL.")
+    if image_url and not service.is_valid_image_url(image_url):
+        raise HTTPException(status_code=400, detail="Promotion image must be a valid uploaded image URL.")
     promo_id = str(uuid4())
     now = datetime.now(timezone.utc)
     try:

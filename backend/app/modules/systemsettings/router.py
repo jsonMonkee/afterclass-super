@@ -91,7 +91,11 @@ def update_system_settings(payload: SettingsPayload):
     temporary = ENV_PATH.with_suffix(".env.tmp")
     temporary.write_text("\n".join(lines) + "\n", encoding="utf-8")
     temporary.replace(ENV_PATH)
-    get_settings.cache_clear()
+    active_settings = get_settings()
+    for field in ENV_FIELDS:
+        env_key = ENV_FIELDS[field]
+        if hasattr(active_settings, field):
+            setattr(active_settings, field, updates[env_key] or None)
     get_supabase_client.cache_clear()
     get_supabase_auth_client.cache_clear()
     record_audit(actor="superadmin", action="Updated system settings", category="Settings")

@@ -6,9 +6,20 @@ import secrets
 import time
 from typing import Any
 
+import jwt
 from fastapi import Header, HTTPException, Request, status
 
 from app.core.config import get_settings
+
+_JWKS_CLIENTS: dict[str, jwt.PyJWKClient] = {}
+
+
+def _get_jwks_client(jwks_url: str) -> jwt.PyJWKClient:
+    client = _JWKS_CLIENTS.get(jwks_url)
+    if client is None:
+        client = jwt.PyJWKClient(jwks_url)
+        _JWKS_CLIENTS[jwks_url] = client
+    return client
 
 
 def sign_session(payload: dict[str, Any]) -> str | None:
@@ -25,11 +36,51 @@ def sign_session(payload: dict[str, Any]) -> str | None:
     return f"{encoded}.{base64.urlsafe_b64encode(signature).decode().rstrip('=')}"
 
 
+def _verify_clerk_jwt(token: str) -> dict | None:
+    settings = get_settings()
+    if not settings.clerk_jwks_url or token.count(".") != 2:
+        return None
+    try:
+        signing_key = _get_jwks_client(settings.clerk_jwks_url).get_signing_key_from_jwt(token)
+        decode_kwargs: dict[str, Any] = {"algorithms": ["RS256"], "options": {"verify_aud": False}}
+        if settings.clerk_issuer:
+            decode_kwargs["issuer"] = settings.clerk_issuer
+        claims = jwt.decode(token, signing_key.key, **decode_kwargs)
+        metadata = claims.get("public_metadata") or claims.get("metadata") or {}
+        if not isinstance(metadata, dict):
+            metadata = {}
+        role = metadata.get("role") or claims.get("role")
+        if not isinstance(role, str) or role not in {"superadmin", "club_lead", "dhanda_vendor"}:
+            return None
+        return {
+            "id": claims.get("sub"),
+            "clerkUserId": claims.get("sub"),
+            "username": claims.get("username") or claims.get("email") or claims.get("sub"),
+            "email": claims.get("email"),
+            "name": claims.get("name") or claims.get("username") or "Afterclass User",
+            "role": role,
+            "clubId": metadata.get("clubId"),
+            "clubName": metadata.get("clubName"),
+            "businessId": metadata.get("businessId"),
+            "businessName": metadata.get("businessName"),
+            "campusId": metadata.get("campusId") or "auk",
+            "exp": int(claims.get("exp", 0)) * 1000,
+        }
+    except Exception:
+        return None
+
+
 def session_from_request(request: Request) -> dict | None:
     token = request.cookies.get("afterclass_session")
     authorization = request.headers.get("authorization", "")
     if not token and authorization.startswith("Bearer "):
         token = authorization[7:]
+    if not token:
+        return None
+
+    if token.count(".") == 2:
+        return _verify_clerk_jwt(token)
+
     settings = get_settings()
     secret = settings.auth_session_secret
     if not secret and settings.app_env.lower() != "production":
@@ -38,7 +89,6 @@ def session_from_request(request: Request) -> dict | None:
         not secret
         or len(secret) < 32
         or secret == "replace_with_a_long_random_secret"
-        or not token
         or token.count(".") != 1
     ):
         return None

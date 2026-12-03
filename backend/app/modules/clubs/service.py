@@ -13,6 +13,8 @@ def to_api_club(row: dict) -> dict:
         "activeEvents": row.get("active_events", 0),
         "leadEmail": row.get("lead_email"),
         "recruitmentStatus": row.get("recruitment_status"),
+        "accentColor": row.get("accent_color") or row.get("color") or "#E11D48",
+        "avatar": row.get("avatar") or "⚡",
         "lastUpdated": row.get("last_updated"),
     }
 
@@ -33,6 +35,8 @@ def update_club(client: Client, campus_id: str, club_id: str, changes: dict) -> 
         "description": "description",
         "tagline": "tagline",
         "image": "image",
+        "accentColor": "accent_color",
+        "avatar": "avatar",
         "lead": "lead",
         "leadEmail": "lead_email",
     }

@@ -11,6 +11,7 @@ from app.core.audit import record_audit
 from app.core.config import get_settings
 from app.core.local_db import get_db
 from app.core.security import require_superadmin
+from app.core.supabase import optional_supabase_client
 
 router = APIRouter(prefix="/notices", tags=["notices"])
 
@@ -73,10 +74,16 @@ class NoticeCreate(BaseModel):
     category: str = Field(default="Urgent Alert", min_length=2, max_length=80)
     badge: str = Field(default="NEW", min_length=1, max_length=30)
     excerpt: str = Field(min_length=2, max_length=2000)
+    pinned: bool = False
 
 
 @router.get("")
-def list_notices():
+def list_notices(campus_id: str = "auk"):
+    sb = optional_supabase_client()
+    if sb is not None:
+        rows = sb.table("notices").select("*").eq("campus_id", campus_id).order("created_at", desc=True).execute().data or []
+        return {"success": True, "count": len(rows), "data": rows}
+
     conn = get_db()
     try:
         rows = [dict(row) for row in conn.execute("SELECT * FROM notices ORDER BY created_at DESC").fetchall()]
@@ -89,19 +96,34 @@ def list_notices():
 def create_notice(payload: NoticeCreate):
     notice_id = f"notice-{uuid.uuid4().hex[:8]}"
     now = datetime.now()
-    values = (
-        notice_id, payload.title.strip(), payload.category.strip(), payload.badge.strip().upper(),
-        now.strftime("%b %d, %Y"), now.strftime("%I:%M %p"), payload.excerpt.strip(),
-    )
+    notice = {
+        "id": notice_id,
+        "campus_id": "auk",
+        "title": payload.title.strip(),
+        "category": payload.category.strip(),
+        "badge": payload.badge.strip().upper(),
+        "date": now.strftime("%b %d, %Y"),
+        "time": now.strftime("%I:%M %p"),
+        "excerpt": payload.excerpt.strip(),
+        "pinned": payload.pinned,
+    }
+    sb = optional_supabase_client()
+    if sb is not None:
+        inserted = sb.table("notices").insert(notice).select("*").single().execute().data
+        record_audit(actor="superadmin", action=f"Published notice: {notice['title']}", category="Notices", resource_id=notice_id)
+        return {"success": True, "message": "Notice published.", "notice": inserted}
+
     conn = get_db()
     try:
         with conn:
             conn.execute(
-                "INSERT INTO notices (id, title, category, badge, date, time, excerpt) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                values,
+                "INSERT INTO notices (id, campus_id, title, category, badge, date, time, excerpt, pinned) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    notice["id"], notice["campus_id"], notice["title"], notice["category"],
+                    notice["badge"], notice["date"], notice["time"], notice["excerpt"], int(notice["pinned"]),
+                ),
             )
-        record_audit(actor="superadmin", action=f"Published notice: {payload.title.strip()}", category="Notices", resource_id=notice_id)
-        notice = dict(zip(("id", "title", "category", "badge", "date", "time", "excerpt"), values))
+        record_audit(actor="superadmin", action=f"Published notice: {notice['title']}", category="Notices", resource_id=notice_id)
         return {"success": True, "message": "Notice published.", "notice": notice}
     finally:
         conn.close()
@@ -109,6 +131,14 @@ def create_notice(payload: NoticeCreate):
 
 @router.delete("/{notice_id}", dependencies=[Depends(require_superadmin)])
 def delete_notice(notice_id: str):
+    sb = optional_supabase_client()
+    if sb is not None:
+        deleted = sb.table("notices").delete().eq("id", notice_id).select("id").execute().data
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Notice not found.")
+        record_audit(actor="superadmin", action=f"Deleted notice: {notice_id}", category="Notices", resource_id=notice_id)
+        return {"success": True, "message": "Notice deleted."}
+
     conn = get_db()
     try:
         with conn:

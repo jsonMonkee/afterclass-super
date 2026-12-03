@@ -8,7 +8,7 @@ from app.core.audit import record_audit
 from app.core.config import get_settings
 from app.core.local_db import get_db
 from app.core.security import require_superadmin
-from app.core.supabase import SupabaseNotConfigured, get_supabase_client
+from app.core.supabase import SupabaseNotConfigured, get_supabase_client, optional_supabase_client
 from app.modules.socials.service import platform_configuration
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -36,7 +36,10 @@ def admin_status() -> dict:
     return {
         "success": True,
         "environment": settings.app_env,
+        "storageBackend": "supabase" if supabase_reachable else "sqlite-local",
         "localPersistence": True,
+        "allowedOrigins": settings.allowed_origins,
+        "clerkConfigured": settings.clerk_configured,
         "supabase": {
             "configured": bool(settings.supabase_url and (settings.supabase_secret_key or settings.supabase_service_role_key)),
             "reachable": supabase_reachable,
@@ -69,6 +72,13 @@ def event_states() -> dict:
 
 @router.post("/events/{event_id}/feature", dependencies=[Depends(require_superadmin)])
 def feature_event(event_id: str, payload: EventFeatureRequest) -> dict:
+    sb = optional_supabase_client()
+    if sb is not None:
+        try:
+            sb.table("events").update({"featured": payload.featured}).eq("id", event_id).execute()
+        except Exception:
+            pass
+
     conn = get_db()
     try:
         with conn:
@@ -79,6 +89,7 @@ def feature_event(event_id: str, payload: EventFeatureRequest) -> dict:
                 updated_at = CURRENT_TIMESTAMP""",
                 (event_id[:80], payload.title.strip(), int(payload.featured)),
             )
+            conn.execute("UPDATE events SET featured = ? WHERE id = ?", (int(payload.featured), event_id))
         record_audit(
             actor="superadmin",
             action=f"{'Featured' if payload.featured else 'Unfeatured'} event: {payload.title.strip()}",
@@ -118,6 +129,11 @@ def export_registrations(event_id: str) -> Response:
 
 @router.get("/audit", dependencies=[Depends(require_superadmin)])
 def audit_history(limit: int = Query(default=30, ge=1, le=100)) -> dict:
+    sb = optional_supabase_client()
+    if sb is not None:
+        rows = sb.table("admin_audit_logs").select("*").order("created_at", desc=True).limit(limit).execute().data or []
+        return {"success": True, "audit": rows}
+
     conn = get_db()
     try:
         rows = [dict(row) for row in conn.execute(
