@@ -29,33 +29,37 @@ def sign_upload(payload: UploadSignRequest, request: Request) -> dict:
         raise HTTPException(status_code=400, detail="Choose a JPG, PNG, or WebP image no larger than 10 MB.")
 
     folder = "uploads"
-    try:
-        db = get_supabase_client()
-        if payload.scope == "dhanda" and user.get("role") == "dhanda_vendor" and user.get("businessId") and user.get("id"):
-            business = db.table("dhanda_businesses").select("id").eq("id", user["businessId"]).eq("auth_user_id", user["id"]).not_.is_("email_verified_at", "null").maybe_single().execute().data
-            if not business:
-                raise HTTPException(status_code=403, detail="Verified Dhanda business account required.")
-            folder = f"dhanda/{business['id']}"
-        elif payload.scope == "club" and user.get("role") in {"club_lead", "superadmin"}:
-            club_id = str(request.headers.get("x-club-id") or "") if user["role"] == "superadmin" else str(user.get("clubId") or "")
-            if not club_id:
-                raise HTTPException(status_code=400, detail="Club profile is missing from this session.")
-            club = db.table("clubs").select("id").eq("id", club_id).eq("campus_id", "auk").maybe_single().execute().data
-            if not club:
-                raise HTTPException(status_code=404, detail="Club profile not found.")
-            folder = f"clubs/{club['id']}"
-        else:
-            raise HTTPException(status_code=403, detail="You do not have permission to upload for this section.")
-    except SupabaseNotConfigured as exc:
-        if not is_dev and not settings.cloudinary_cloud_name:
-            raise HTTPException(status_code=503, detail="Image storage is not configured.") from exc
-        db = None
-    except HTTPException:
-        raise
-    except Exception as exc:
-        if not is_dev:
-            raise HTTPException(status_code=502, detail="Database permission check failed.") from exc
-        db = None
+    db = None
+    if payload.scope == "social" and user.get("role") == "superadmin":
+        folder = "socials"
+    else:
+        try:
+            db = get_supabase_client()
+            if payload.scope == "dhanda" and user.get("role") == "dhanda_vendor" and user.get("businessId") and user.get("id"):
+                business = db.table("dhanda_businesses").select("id").eq("id", user["businessId"]).eq("auth_user_id", user["id"]).not_.is_("email_verified_at", "null").maybe_single().execute().data
+                if not business:
+                    raise HTTPException(status_code=403, detail="Verified Dhanda business account required.")
+                folder = f"dhanda/{business['id']}"
+            elif payload.scope == "club" and user.get("role") in {"club_lead", "superadmin"}:
+                club_id = str(request.headers.get("x-club-id") or "") if user["role"] == "superadmin" else str(user.get("clubId") or "")
+                if not club_id:
+                    raise HTTPException(status_code=400, detail="Club profile is missing from this session.")
+                club = db.table("clubs").select("id").eq("id", club_id).eq("campus_id", "auk").maybe_single().execute().data
+                if not club:
+                    raise HTTPException(status_code=404, detail="Club profile not found.")
+                folder = f"clubs/{club['id']}"
+            else:
+                raise HTTPException(status_code=403, detail="You do not have permission to upload for this section.")
+        except SupabaseNotConfigured as exc:
+            if not is_dev and not settings.cloudinary_cloud_name:
+                raise HTTPException(status_code=503, detail="Image storage is not configured.") from exc
+            db = None
+        except HTTPException:
+            raise
+        except Exception as exc:
+            if not is_dev:
+                raise HTTPException(status_code=502, detail="Database permission check failed.") from exc
+            db = None
 
     # 1. Cloudinary Direct CDN Upload (Zero server load, generous 25 GB free storage)
     if settings.cloudinary_cloud_name:

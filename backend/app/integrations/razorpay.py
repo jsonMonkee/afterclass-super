@@ -79,6 +79,42 @@ def fetch_payment(payment_id: str) -> dict:
     return data
 
 
+def fetch_order_payments(order_id: str) -> list[dict]:
+    response = httpx.get(
+        "https://api.razorpay.com/v1/payments",
+        auth=_authorization(),
+        params={"order_id": order_id, "count": 100},
+        timeout=20,
+    )
+    response.raise_for_status()
+    return response.json().get("items", [])
+
+
+def refund_payment(*, payment_id: str, amount: int | None = None, reason: str = "Admin requested refund") -> dict:
+    payment = fetch_payment(payment_id)
+    remaining = payment.get("amount", 0) - payment.get("amount_refunded", 0)
+    if payment.get("status") != "captured" or remaining <= 0:
+        raise ValueError("This payment is not eligible for a refund.")
+    if amount is not None and amount > remaining:
+        raise ValueError("Refund amount exceeds the remaining refundable amount.")
+    body = {"speed": "normal", "notes": {"reason": reason[:500]}}
+    if amount is not None:
+        body["amount"] = amount
+    response = httpx.post(
+        f"https://api.razorpay.com/v1/payments/{quote(payment_id, safe='')}/refund",
+        auth=_authorization(),
+        json=body,
+        timeout=20,
+    )
+    if response.status_code == 400:
+        raise ValueError("Razorpay rejected this refund request.")
+    response.raise_for_status()
+    data = response.json()
+    if not data.get("id"):
+        raise RuntimeError("Razorpay did not return a refund ID.")
+    return data
+
+
 def _valid_hex_signature(signature: str | None, expected: str) -> bool:
     if not signature:
         return False

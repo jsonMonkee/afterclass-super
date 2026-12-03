@@ -1,103 +1,98 @@
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
-from typing import Optional
-from pathlib import Path
 import re
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, field_validator
+
+from app.core.audit import record_audit
 from app.core.config import get_settings
+from app.core.security import require_superadmin
+from app.core.supabase import get_supabase_auth_client, get_supabase_client
 
 router = APIRouter(prefix="/settings", tags=["System Settings"])
 ENV_PATH = Path(__file__).resolve().parents[3] / ".env"
+ENV_FIELDS = {
+    "razorpay_key_id": "RAZORPAY_KEY_ID",
+    "razorpay_key_secret": "RAZORPAY_KEY_SECRET",
+    "razorpay_webhook_secret": "RAZORPAY_WEBHOOK_SECRET",
+    "cloudinary_cloud_name": "CLOUDINARY_CLOUD_NAME",
+    "cloudinary_api_key": "CLOUDINARY_API_KEY",
+    "cloudinary_api_secret": "CLOUDINARY_API_SECRET",
+    "supabase_url": "SUPABASE_URL",
+    "supabase_publishable_key": "SUPABASE_PUBLISHABLE_KEY",
+    "groq_api_key": "GROQ_API_KEY",
+}
+SECRET_FIELDS = {
+    "razorpay_key_secret", "razorpay_webhook_secret", "cloudinary_api_secret",
+    "supabase_publishable_key", "groq_api_key",
+}
+
 
 class SettingsPayload(BaseModel):
-    razorpay_key_id: Optional[str] = ""
-    razorpay_key_secret: Optional[str] = ""
-    razorpay_webhook_secret: Optional[str] = ""
-    cloudinary_cloud_name: Optional[str] = ""
-    cloudinary_api_key: Optional[str] = ""
-    cloudinary_api_secret: Optional[str] = ""
-    supabase_url: Optional[str] = ""
-    supabase_publishable_key: Optional[str] = ""
-    groq_api_key: Optional[str] = ""
-    active_campus: Optional[str] = "auk"
-    maintenance_mode: Optional[bool] = False
-    meta_app_id: Optional[str] = ""
+    razorpay_key_id: str | None = ""
+    razorpay_key_secret: str | None = ""
+    razorpay_webhook_secret: str | None = ""
+    cloudinary_cloud_name: str | None = ""
+    cloudinary_api_key: str | None = ""
+    cloudinary_api_secret: str | None = ""
+    supabase_url: str | None = ""
+    supabase_publishable_key: str | None = ""
+    groq_api_key: str | None = ""
 
-@router.get("", response_model=dict)
+    @field_validator("supabase_url")
+    @classmethod
+    def validate_supabase_url(cls, value):
+        if value and not value.startswith("https://"):
+            raise ValueError("Supabase URL must use HTTPS.")
+        return value
+
+
+def _read_values() -> dict[str, str]:
+    content = ENV_PATH.read_text(encoding="utf-8") if ENV_PATH.exists() else ""
+    return {field: _env_value(content, env_key) for field, env_key in ENV_FIELDS.items()}
+
+
+def _env_value(content: str, key: str) -> str:
+    match = re.search(rf'^{key}=(.*)$', content, re.MULTILINE)
+    return match.group(1).strip().strip('"').strip("'") if match else ""
+
+
+@router.get("", dependencies=[Depends(require_superadmin)])
 def read_system_settings():
-    s = get_settings()
-    env_content = ENV_PATH.read_text(encoding="utf-8") if ENV_PATH.exists() else ""
-    
-    def extract_val(key: str, default=""):
-        m = re.search(rf'^{key}=(.*)$', env_content, re.MULTILINE)
-        if m:
-            val = m.group(1).strip().strip('"').strip("'")
-            return val
-        return default
+    values = _read_values()
+    data = {}
+    for field in ENV_FIELDS:
+        data[field] = "" if field in SECRET_FIELDS else values[field]
+        data[f"{field}_configured"] = bool(values[field])
+    return {"success": True, "data": data}
 
-    return {
-        "success": True,
-        "data": {
-            "razorpay_key_id": extract_val("RAZORPAY_KEY_ID", s.razorpay_key_id or ""),
-            "razorpay_key_secret": extract_val("RAZORPAY_KEY_SECRET", s.razorpay_key_secret or ""),
-            "razorpay_webhook_secret": extract_val("RAZORPAY_WEBHOOK_SECRET", s.razorpay_webhook_secret or ""),
-            "cloudinary_cloud_name": extract_val("CLOUDINARY_CLOUD_NAME", s.cloudinary_cloud_name or ""),
-            "cloudinary_api_key": extract_val("CLOUDINARY_API_KEY", s.cloudinary_api_key or ""),
-            "cloudinary_api_secret": extract_val("CLOUDINARY_API_SECRET", s.cloudinary_api_secret or ""),
-            "supabase_url": extract_val("SUPABASE_URL", s.supabase_url or ""),
-            "supabase_publishable_key": extract_val("SUPABASE_PUBLISHABLE_KEY", s.supabase_publishable_key or ""),
-            "groq_api_key": extract_val("GROQ_API_KEY", ""),
-            "active_campus": extract_val("ACTIVE_CAMPUS", "auk"),
-            "maintenance_mode": extract_val("MAINTENANCE_MODE", "false").lower() == "true",
-            "meta_app_id": extract_val("META_APP_ID", s.meta_app_id or "")
-        }
-    }
 
-@router.post("", response_model=dict)
+@router.post("", dependencies=[Depends(require_superadmin)])
 def update_system_settings(payload: SettingsPayload):
-    if not ENV_PATH.exists():
-        ENV_PATH.write_text("", encoding="utf-8")
-        
-    env_lines = ENV_PATH.read_text(encoding="utf-8").splitlines()
-    updates = {
-        "RAZORPAY_KEY_ID": payload.razorpay_key_id or "",
-        "RAZORPAY_KEY_SECRET": payload.razorpay_key_secret or "",
-        "RAZORPAY_WEBHOOK_SECRET": payload.razorpay_webhook_secret or "",
-        "CLOUDINARY_CLOUD_NAME": payload.cloudinary_cloud_name or "",
-        "CLOUDINARY_API_KEY": payload.cloudinary_api_key or "",
-        "CLOUDINARY_API_SECRET": payload.cloudinary_api_secret or "",
-        "SUPABASE_URL": payload.supabase_url or "",
-        "SUPABASE_PUBLISHABLE_KEY": payload.supabase_publishable_key or "",
-        "GROQ_API_KEY": payload.groq_api_key or "",
-        "ACTIVE_CAMPUS": payload.active_campus or "auk",
-        "MAINTENANCE_MODE": "true" if payload.maintenance_mode else "false",
-        "META_APP_ID": payload.meta_app_id or "29385151124414706"
-    }
+    values = _read_values()
+    updates = {ENV_FIELDS[field]: value for field, value in payload.model_dump().items() if field in ENV_FIELDS}
+    for field in SECRET_FIELDS:
+        env_key = ENV_FIELDS[field]
+        if not updates[env_key]:
+            updates[env_key] = values[field]
+    content = ENV_PATH.read_text(encoding="utf-8") if ENV_PATH.exists() else ""
+    lines, seen = [], set()
+    def quote_env(value: str) -> str:
+        return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "")
 
-    new_lines = []
-    seen = set()
-
-    for line in env_lines:
-        line_clean = line.strip()
-        if not line_clean or line_clean.startswith("#"):
-            new_lines.append(line)
-            continue
-        
-        eq_idx = line.find("=")
-        if eq_idx != -1:
-            k = line[:eq_idx].strip()
-            if k in updates:
-                new_lines.append(f'{k}="{updates[k]}"')
-                seen.add(k)
-            else:
-                new_lines.append(line)
+    for line in content.splitlines():
+        key = line.split("=", 1)[0].strip() if "=" in line and not line.strip().startswith("#") else None
+        if key in updates:
+            lines.append(f'{key}="{quote_env(updates[key])}"')
+            seen.add(key)
         else:
-            new_lines.append(line)
-
-    for k, v in updates.items():
-        if k not in seen:
-            new_lines.append(f'{k}="{v}"')
-
-    ENV_PATH.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+            lines.append(line)
+    lines.extend(f'{key}="{quote_env(value)}"' for key, value in updates.items() if key not in seen)
+    temporary = ENV_PATH.with_suffix(".env.tmp")
+    temporary.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    temporary.replace(ENV_PATH)
     get_settings.cache_clear()
-
-    return {"success": True, "message": "Settings updated and saved to .env directly."}
+    get_supabase_client.cache_clear()
+    get_supabase_auth_client.cache_clear()
+    record_audit(actor="superadmin", action="Updated system settings", category="Settings")
+    return {"success": True, "message": "Settings saved to backend .env."}

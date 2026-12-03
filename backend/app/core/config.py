@@ -28,14 +28,34 @@ class Settings(BaseSettings):
     cloudinary_upload_preset: str = "afterclass_uploads"
     cloudinary_api_key: str | None = None
     cloudinary_api_secret: str | None = None
+    groq_api_key: str | None = None
     smtp_host: str | None = None
     smtp_port: int = 587
     smtp_user: str | None = None
     smtp_password: str | None = None
     smtp_from_email: str | None = None
     smtp_from_name: str = "Afterclass Amity"
-    meta_app_id: str | None = "29385151124414706"
-    meta_app_secret: str | None = "c52fc2d4fd65bae66f09e5440e45e2d7"
+    socials_demo_mode: bool | None = None
+    meta_graph_version: str = "v21.0"
+    meta_access_token: str | None = None
+    x_access_token: str | None = None
+    threads_access_token: str | None = None
+    threads_user_id: str | None = None
+    linkedin_access_token: str | None = None
+    linkedin_author_urn: str | None = None
+    reddit_client_id: str | None = None
+    reddit_client_secret: str | None = None
+    reddit_username: str | None = None
+    reddit_password: str | None = None
+    reddit_user_agent: str = "afterclass-superadmin/1.0"
+    instagram_access_token: str | None = None
+    instagram_user_id: str | None = None
+
+    @property
+    def social_demo_enabled(self) -> bool:
+        if self.socials_demo_mode is not None:
+            return self.socials_demo_mode
+        return self.app_env.lower() != "production"
 
     model_config = SettingsConfigDict(
         env_file=Path(__file__).resolve().parents[2] / ".env",

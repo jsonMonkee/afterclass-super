@@ -97,7 +97,7 @@ export default function NoticesPage() {
 
               {/* Content excerpt */}
               <p className="text-sm text-[#4B5563] leading-relaxed mb-6 font-medium">
-                {notice.content}
+                {notice.excerpt || notice.content}
               </p>
 
               {/* Bottom Perforated Cut Strip */}

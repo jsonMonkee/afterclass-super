@@ -1,0 +1,128 @@
+import csv
+import io
+import re
+from fastapi import APIRouter, Depends, Query, Response
+from pydantic import BaseModel, Field
+
+from app.core.audit import record_audit
+from app.core.config import get_settings
+from app.core.local_db import get_db
+from app.core.security import require_superadmin
+from app.core.supabase import SupabaseNotConfigured, get_supabase_client
+from app.modules.socials.service import platform_configuration
+
+router = APIRouter(prefix="/admin", tags=["admin"])
+
+
+class EventFeatureRequest(BaseModel):
+    title: str = Field(min_length=2, max_length=300)
+    featured: bool
+
+
+@router.get("/status", dependencies=[Depends(require_superadmin)])
+def admin_status() -> dict:
+    settings = get_settings()
+    supabase_reachable = False
+    supabase_error = None
+    try:
+        client = get_supabase_client()
+        client.table("campuses").select("id").limit(1).execute()
+        supabase_reachable = True
+    except SupabaseNotConfigured:
+        supabase_error = "Supabase credentials are not configured."
+    except Exception:
+        supabase_error = "Supabase credentials are configured, but the database could not be reached."
+
+    return {
+        "success": True,
+        "environment": settings.app_env,
+        "localPersistence": True,
+        "supabase": {
+            "configured": bool(settings.supabase_url and (settings.supabase_secret_key or settings.supabase_service_role_key)),
+            "reachable": supabase_reachable,
+            "error": supabase_error,
+        },
+        "razorpayConfigured": bool(settings.razorpay_key_id and settings.razorpay_key_secret),
+        "groqConfigured": bool(settings.groq_api_key),
+        "socials": platform_configuration(settings),
+    }
+
+
+@router.get("/events", dependencies=[Depends(require_superadmin)])
+def event_states() -> dict:
+    conn = get_db()
+    try:
+        states = [dict(row) for row in conn.execute("SELECT * FROM event_admin_states ORDER BY title").fetchall()]
+        counts = {
+            row["event_id"]: row["count"]
+            for row in conn.execute(
+                "SELECT event_id, COUNT(*) AS count FROM event_registrations WHERE status = 'confirmed' GROUP BY event_id"
+            ).fetchall()
+        }
+        for state in states:
+            state["featured"] = bool(state["featured"])
+            state["registrations"] = counts.get(state["event_id"], 0)
+        return {"success": True, "events": states}
+    finally:
+        conn.close()
+
+
+@router.post("/events/{event_id}/feature", dependencies=[Depends(require_superadmin)])
+def feature_event(event_id: str, payload: EventFeatureRequest) -> dict:
+    conn = get_db()
+    try:
+        with conn:
+            conn.execute(
+                """INSERT INTO event_admin_states (event_id, title, featured, updated_at)
+                VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(event_id) DO UPDATE SET title = excluded.title, featured = excluded.featured,
+                updated_at = CURRENT_TIMESTAMP""",
+                (event_id[:80], payload.title.strip(), int(payload.featured)),
+            )
+        record_audit(
+            actor="superadmin",
+            action=f"{'Featured' if payload.featured else 'Unfeatured'} event: {payload.title.strip()}",
+            category="Events",
+            resource_id=event_id,
+        )
+        return {"success": True, "eventId": event_id, "featured": payload.featured}
+    finally:
+        conn.close()
+
+
+@router.get("/events/{event_id}/registrations.csv", dependencies=[Depends(require_superadmin)])
+def export_registrations(event_id: str) -> Response:
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            "SELECT student_name, student_email, status, created_at FROM event_registrations WHERE event_id = ? ORDER BY created_at",
+            (event_id,),
+        ).fetchall()
+    finally:
+        conn.close()
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["Student name", "Student email", "Status", "Registered at"])
+    for row in rows:
+        writer.writerow([
+            "'" + value if value.startswith(("=", "+", "-", "@")) else value
+            for value in row
+        ])
+    return Response(
+        content=output.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{re.sub(r"[^A-Za-z0-9_-]", "_", event_id)}-registrations.csv"'},
+    )
+
+
+@router.get("/audit", dependencies=[Depends(require_superadmin)])
+def audit_history(limit: int = Query(default=30, ge=1, le=100)) -> dict:
+    conn = get_db()
+    try:
+        rows = [dict(row) for row in conn.execute(
+            "SELECT * FROM admin_audit_logs ORDER BY created_at DESC, rowid DESC LIMIT ?", (limit,)
+        ).fetchall()]
+        return {"success": True, "audit": rows}
+    finally:
+        conn.close()

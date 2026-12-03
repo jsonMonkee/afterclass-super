@@ -1,6 +1,16 @@
 @import "tailwindcss";
 
 @layer base {
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  button, input, textarea, select { font: inherit; }
+  button, summary, label[for] { -webkit-tap-highlight-color: transparent; }
+  button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visible, textarea:focus-visible {
+    outline: 3px solid #FACC15;
+    outline-offset: 3px;
+  }
+  ::selection { color: #FFFDF5; background: #881337; }
+
   :root {
     --electric-red: #E11D48; /* Vibrant crimson / electric red */
     --deep-crimson: #881337; /* Rich deep wine / dark red */
@@ -70,6 +80,18 @@
   background-repeat: repeat-x;
   background-size: 24px 12px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 12' fill='%23881337'%3E%3Cpath d='M0 0 C 6 12, 18 12, 24 0 Z'/%3E%3C/svg%3E");
+  z-index: 20;
+}
+
+.arc-scallop-red-bottom {
+  position: absolute;
+  bottom: -10px;
+  left: 0;
+  right: 0;
+  height: 12px;
+  background-repeat: repeat-x;
+  background-size: 24px 12px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 12' fill='%23E11D48'%3E%3Cpath d='M0 0 C 6 12, 18 12, 24 0 Z'/%3E%3C/svg%3E");
   z-index: 20;
 }
 
@@ -222,6 +244,34 @@
   animation: stamp-spin 26s linear infinite;
 }
 
+.admin-shell { container: admin / inline-size; }
+
+@container admin (max-width: 640px) {
+  .admin-shell h1 {
+    font-size: clamp(1.35rem, 6cqi, 1.875rem);
+    line-height: 1.08;
+    overflow-wrap: anywhere;
+  }
+  .admin-shell h2 {
+    font-size: clamp(1.05rem, 4.8cqi, 1.25rem);
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+  }
+  .admin-shell h3 { overflow-wrap: anywhere; }
+  .admin-shell p,
+  .admin-shell article,
+  .admin-shell td,
+  .admin-shell code { overflow-wrap: anywhere; }
+  .admin-shell .tabular-nums { overflow-wrap: anywhere; }
+}
+
+@container admin (max-width: 380px) {
+  .admin-shell input,
+  .admin-shell textarea,
+  .admin-shell select { font-size: 16px; }
+  .admin-shell .font-arc-display { letter-spacing: -0.025em; }
+}
+
 .font-righteous {
   font-family: 'Righteous', 'Plus Jakarta Sans', cursive, sans-serif;
 }
@@ -342,4 +392,13 @@
   background-image: 
     radial-gradient(circle at 50% 50%, rgba(254, 240, 138, 0.25) 0%, transparent 80%),
     url("data:image/svg+xml,%3Csvg width='72' height='72' viewBox='0 0 72 72' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='%23E11D48' fill-opacity='0.055'%3E%3Ctext x='4' y='22' font-family='sans-serif' font-weight='900' font-size='11' letter-spacing='-0.5'%3EWHAT'S UP?%3C/text%3E%3Cpath d='M44 48 C44 42 50 36 60 38 C56 46 50 56 38 60 C38 56 40 50 44 48 Z'/%3E%3Ccircle cx='20' cy='52' r='2'/%3E%3Ccircle cx='62' cy='18' r='2.5'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+/* Hide scrollbars globally while preserving scroll behavior */
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+*::-webkit-scrollbar {
+  display: none;
 }

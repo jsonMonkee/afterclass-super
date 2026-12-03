@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from supabase import Client
 
+from app.core.audit import record_audit
 from app.core.security import require_admin_token, require_session, session_from_request
 from app.core.supabase import SupabaseNotConfigured, get_supabase_client
 from app.modules.clubs import service
@@ -47,11 +48,19 @@ def patch_club(payload: ClubUpdate, request: Request) -> dict:
     if user.get("role") != "superadmin" and user.get("clubId") != club_id:
         raise HTTPException(status_code=403, detail="You do not have permission to manage this club.")
     changes = payload.model_dump(exclude_unset=True, exclude={"clubId"})
+    if ({"lead", "leadEmail"} & changes.keys()) and user.get("role") != "superadmin":
+        raise HTTPException(status_code=403, detail="Only superadmins can transfer club ownership.")
     changes = {key: value.strip() if isinstance(value, str) else value for key, value in changes.items()}
     try:
         club = service.update_club(database(), "auk", club_id, changes)
         if not club:
             raise HTTPException(status_code=404, detail=f"Club {club_id} not found.")
+        if {"lead", "leadEmail"} & changes.keys():
+            record_audit(
+                actor=str(user.get("username") or user.get("email") or "superadmin"),
+                action=f"Transferred ownership of {club['name']} to {changes.get('lead') or club.get('lead')}",
+                category="Clubs", resource_id=club_id,
+            )
         return {"success": True, "message": f"{club['name']} updated successfully.", "data": club}
     except HTTPException:
         raise

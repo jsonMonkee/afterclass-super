@@ -40,6 +40,15 @@ next-env.d.ts
 .idea
 .vscode
 .qodo
+.qoder/
+.agent/
+.agents/
+.claude/
+.codex/
+.cursor/
+.gemini/
+.opencode/
+backend/afterclass.db
 backend/.venv/
 __pycache__/
 *.py[cod]

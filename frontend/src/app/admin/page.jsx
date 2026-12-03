@@ -19,7 +19,6 @@ import {
   RefreshCw,
   CheckCircle2,
   Clock,
-  Send,
   ArrowUpRight,
   Save,
   KeyRound,
@@ -27,8 +26,6 @@ import {
   Moon,
   Menu,
   X,
-  Edit2,
-  Check,
   TrendingUp,
   Users,
   Activity,
@@ -43,11 +40,37 @@ import {
   FileText,
   Heart,
   MessageCircle,
-  Share
+  Share,
+  LogOut,
+  AlertCircle
 } from 'lucide-react';
 
-import { campusClubs, campusEvents } from '../../data/amityData';
-import { initialRazorpayOrders } from '../../data/superAdminData';
+import { campusEvents } from '../../data/amityData';
+import SocialMediaHub from '../../components/SocialMediaHub';
+import MainEventCard from '../../components/MainEventCard';
+
+async function requestJson(path, options = {}) {
+  const response = await fetch(path, options);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const detail = data.detail;
+    const message = data.error || (typeof detail === 'string' ? detail : '') || `Request failed (${response.status}).`;
+    throw new Error(message);
+  }
+  return data;
+}
+
+function matchesSearch(value, query) {
+  return !query || String(value || '').toLowerCase().includes(query.toLowerCase());
+}
+
+function settingsFromResponse(data) {
+  return {
+    razorpayKeyId: data.razorpay_key_id || '', razorpayKeySecret: '', razorpayWebhookSecret: '',
+    cloudinaryCloud: data.cloudinary_cloud_name || '', cloudinaryApiKey: data.cloudinary_api_key || '', cloudinaryApiSecret: '',
+    supabaseUrl: data.supabase_url || '', supabasePublishableKey: '', groqApiKey: '',
+  };
+}
 
 export default function SuperAdminPage() {
   // Theme State
@@ -59,18 +82,25 @@ export default function SuperAdminPage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   
   // Data State
-  const [clubs, setClubs] = useState(campusClubs);
+  const [sessionUser, setSessionUser] = useState(null);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [clubs, setClubs] = useState([]);
+  const [clubsError, setClubsError] = useState('');
   const [events, setEvents] = useState(campusEvents);
   const [notices, setNotices] = useState([]);
-  const [socials, setSocials] = useState({});
   const [formsList, setFormsList] = useState([]);
   const [orders, setOrders] = useState([]);
   const [isRazorpayConfigured, setIsRazorpayConfigured] = useState(false);
   const [apiKeysList, setApiKeysList] = useState([]);
+  const [adminStatus, setAdminStatus] = useState(null);
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [dataError, setDataError] = useState('');
+  const [pendingAction, setPendingAction] = useState('');
+  const [isSyncingOrders, setIsSyncingOrders] = useState(false);
+  const [isTransferring, setIsTransferring] = useState(false);
   const [showAddKeyModal, setShowAddKeyModal] = useState(false);
   const [revealedKeys, setRevealedKeys] = useState({});
   const [newKeyForm, setNewKeyForm] = useState({ label: '', key_value: '', category: 'Database' });
-  const [instagramPosts, setInstagramPosts] = useState([]);
   const [isSyncingPosts, setIsSyncingPosts] = useState(false);
 
   // Selected Item Modals
@@ -89,109 +119,17 @@ export default function SuperAdminPage() {
   });
   const [isReformattingNotice, setIsReformattingNotice] = useState(false);
 
-  // Social Composer & Live Editor
-  const [socialBroadcastText, setSocialBroadcastText] = useState('');
-  const [selectedChannels, setSelectedChannels] = useState(['instagram', 'threads', 'twitter', 'linkedin']);
-  const [editingSocialPlatform, setEditingSocialPlatform] = useState(null);
-  const [socialEditForm, setSocialEditForm] = useState({ handle: '', followers: '', engagement: '' });
-  const [isSyncingMeta, setIsSyncingMeta] = useState(false);
-
-  // Fetch live metrics and real notices from backend on load
-  useEffect(() => {
-    fetch('/api/v1/socials/metrics')
-      .then(r => r.json())
-      .then(data => {
-        if (data.success && data.socials) {
-          setSocials(data.socials);
-        }
-      })
-      .catch(() => {});
-
-    fetch('/api/v1/socials/posts')
-      .then(r => r.json())
-      .then(data => {
-        if (data.success && data.posts) {
-          setInstagramPosts(data.posts);
-        }
-      })
-      .catch(() => {});
-
-    fetch('/api/v1/notices')
-      .then(r => r.json())
-      .then(data => {
-        if (data.success && data.data) {
-          setNotices(data.data);
-        }
-      })
-      .catch(() => {});
-
-    fetch('/api/v1/forms')
-      .then(r => r.json())
-      .then(data => {
-        if (data.success && data.data) {
-          setFormsList(data.data);
-        }
-      })
-      .catch(() => {});
-
-    fetch('/api/v1/apikeys')
-      .then(r => r.json())
-      .then(data => {
-        if (data.success && data.data) {
-          setApiKeysList(data.data);
-        }
-      })
-      .catch(() => {});
-
-    fetch('/api/v1/payments/orders')
-      .then(r => r.json())
-      .then(data => {
-        if (data.success) {
-          setOrders(data.orders || []);
-          setIsRazorpayConfigured(!!data.configured);
-        }
-      })
-      .catch(() => {});
-
-    fetch('/api/v1/settings')
-      .then(r => r.json())
-      .then(res => {
-        if (res.success && res.data) {
-          setSettings({
-            razorpayKeyId: res.data.razorpay_key_id || '',
-            razorpayKeySecret: res.data.razorpay_key_secret || '',
-            razorpayWebhookSecret: res.data.razorpay_webhook_secret || '',
-            cloudinaryCloud: res.data.cloudinary_cloud_name || '',
-            cloudinaryApiKey: res.data.cloudinary_api_key || '',
-            cloudinaryApiSecret: res.data.cloudinary_api_secret || '',
-            supabaseUrl: res.data.supabase_url || 'https://oskyamsmguqdfuunipox.supabase.co',
-            supabasePublishableKey: res.data.supabase_publishable_key || '',
-            groqApiKey: res.data.groq_api_key || '',
-            activeCampus: res.data.active_campus || 'auk',
-            maintenanceMode: !!res.data.maintenance_mode,
-            metaAppId: res.data.meta_app_id || '29385151124414706'
-          });
-        }
-      })
-      .catch(() => {});
-  }, []);
+  // Instagram Analytics State
+  const [instagramPosts, setInstagramPosts] = useState([]);
 
   // Settings State
   const [settings, setSettings] = useState({
-    razorpayKeyId: '',
-    razorpayKeySecret: '',
-    razorpayWebhookSecret: '',
-    cloudinaryCloud: '',
-    cloudinaryApiKey: '',
-    cloudinaryApiSecret: '',
-    supabaseUrl: 'https://oskyamsmguqdfuunipox.supabase.co',
-    supabasePublishableKey: '',
-    groqApiKey: '',
-    activeCampus: 'auk',
-    maintenanceMode: false,
-    metaAppId: '29385151124414706'
+    razorpayKeyId: '', razorpayKeySecret: '', razorpayWebhookSecret: '',
+    cloudinaryCloud: '', cloudinaryApiKey: '', cloudinaryApiSecret: '',
+    supabaseUrl: '', supabasePublishableKey: '', groqApiKey: '',
   });
   const [isSavingSettings, setIsSavingSettings] = useState(false);
+  const [settingsConfigured, setSettingsConfigured] = useState({});
   const [activeSettingsSection, setActiveSettingsSection] = useState('all'); // 'all', 'payments', 'storage', 'ai', 'campus'
   const [showSecrets, setShowSecrets] = useState({
     razorpaySecret: false,
@@ -201,60 +139,208 @@ export default function SuperAdminPage() {
     groqKey: false
   });
 
+  const [submittedEvents, setSubmittedEvents] = useState([]);
+  const [clubAdmins, setClubAdmins] = useState([
+    { id: 'ca-1', name: 'Joydeep Das', club: 'Amity Fashion Club', department: 'B.Tech CSE', batch: '2023–2027', phone: '+91 98300 45120', email: 'joydeep@amity.edu', instagram: '@fashionclub.amity', status: 'Active' },
+    { id: 'ca-2', name: 'Riya Chatterjee', club: 'Cadence Music Society', department: 'BA English', batch: '2024–2027', phone: '+91 98311 22014', email: 'riya.c@amity.edu', instagram: '@cadence.amity', status: 'Active' },
+  ]);
+  const [dhandaAdmins, setDhandaAdmins] = useState([
+    { id: 'da-1', name: 'Ananya Sen', business: 'Campus Craft Studio', category: 'Design & Merch', phone: '+91 98300 00000', email: 'ananya@amity.edu', instagram: '@campuscraft.amity', website: 'https://afterclass.com', status: 'Active' },
+    { id: 'da-2', name: 'Kabir Mehta', business: 'Late Night Cravings', category: 'Food & Bakery', phone: '+91 98745 11223', email: 'kabir.m@amity.edu', instagram: '@latenight.amity', website: '', status: 'Pending' },
+  ]);
+
+  const approveSubmittedEvent = async (eventId) => {
+    setPendingAction(`approve:${eventId}`);
+    try {
+      const res = await requestJson(`/api/v1/events/${eventId}/approve`, { method: 'POST' });
+      setSubmittedEvents((prev) => prev.map((ev) => (ev.id === eventId ? res.data : ev)));
+      showToast('Event approved and is now live on the website!');
+      await refreshAudit();
+    } catch (err) {
+      showToast(err.message || 'Could not approve event');
+    } finally {
+      setPendingAction('');
+    }
+  };
+
+  const deleteSubmittedEvent = async (eventId) => {
+    setPendingAction(`delete-evt:${eventId}`);
+    try {
+      await requestJson(`/api/v1/events/${eventId}`, { method: 'DELETE' });
+      setSubmittedEvents((prev) => prev.filter((ev) => ev.id !== eventId));
+      showToast('Event removed.');
+      await refreshAudit();
+    } catch (err) {
+      showToast(err.message || 'Could not remove event');
+    } finally {
+      setPendingAction('');
+    }
+  };
+
   const showToast = (msg) => {
     setToastMessage(msg);
-    setTimeout(() => setToastMessage(''), 3000);
+    setTimeout(() => setToastMessage(''), 3500);
   };
+
+  const refreshAudit = async () => {
+    try {
+      const data = await requestJson('/api/v1/admin/audit');
+      setAuditLogs(data.audit || []);
+    } catch {
+      setAuditLogs([]);
+    }
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadAdminData() {
+      try {
+        const session = await requestJson('/api/auth/session');
+        if (cancelled) return;
+        setSessionUser(session.user || null);
+        setAuthChecked(true);
+        if (session.user?.role !== 'superadmin') return;
+
+        const results = await Promise.allSettled([
+          requestJson('/api/v1/socials/posts'),
+          requestJson('/api/v1/notices'),
+          requestJson('/api/v1/forms'),
+          requestJson('/api/v1/apikeys'),
+          requestJson('/api/v1/payments/orders'),
+          requestJson('/api/v1/settings'),
+          requestJson('/api/v1/admin/status'),
+          requestJson('/api/v1/admin/events'),
+          requestJson('/api/v1/admin/audit'),
+          requestJson('/api/v1/clubs'),
+          requestJson('/api/v1/events?include_pending=true'),
+        ]);
+        if (cancelled) return;
+        const [posts, noticesData, forms, keys, payments, settingsData, status, eventData, audit, clubsData, submittedEventsData] = results;
+        if (submittedEventsData?.status === 'fulfilled') setSubmittedEvents(submittedEventsData.value.data || []);
+        if (posts.status === 'fulfilled') setInstagramPosts(posts.value.posts || []);
+        if (noticesData.status === 'fulfilled') setNotices(noticesData.value.data || []);
+        if (forms.status === 'fulfilled') setFormsList(forms.value.data || []);
+        if (keys.status === 'fulfilled') setApiKeysList(keys.value.data || []);
+        if (payments.status === 'fulfilled') {
+          setOrders(payments.value.orders || []);
+          setIsRazorpayConfigured(!!payments.value.configured);
+        }
+        if (settingsData.status === 'fulfilled') {
+          setSettings(settingsFromResponse(settingsData.value.data));
+          setSettingsConfigured(settingsData.value.data);
+        }
+        if (status.status === 'fulfilled') setAdminStatus(status.value);
+        if (eventData.status === 'fulfilled') {
+          const states = Object.fromEntries((eventData.value.events || []).map(item => [item.event_id, item]));
+          setEvents(campusEvents.map(event => ({
+            ...event,
+            featured: !!states[event.id]?.featured,
+            attendees: states[event.id]?.registrations || 0,
+          })));
+        }
+        if (audit.status === 'fulfilled') setAuditLogs(audit.value.audit || []);
+        if (clubsData.status === 'fulfilled') {
+          setClubs(clubsData.value.data || []);
+          setClubsError('');
+        } else {
+          setClubsError(clubsData.reason?.message || 'Clubs could not be loaded.');
+        }
+        const failed = results.filter(result => result.status === 'rejected').length;
+        setDataError(failed ? `${failed} admin data source${failed === 1 ? '' : 's'} could not be loaded. Check the relevant tab for details.` : '');
+      } catch {
+        if (!cancelled) setAuthChecked(true);
+      }
+    }
+    loadAdminData();
+    return () => { cancelled = true; };
+  }, []);
 
   // API Key & Secret Notes Handlers
   const handleCreateApiKey = async (e) => {
     e.preventDefault();
     if (!newKeyForm.label.trim() || !newKeyForm.key_value.trim()) return;
-
+    setPendingAction('create-key');
     try {
-      const res = await fetch('/api/v1/apikeys', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newKeyForm)
+      const data = await requestJson('/api/v1/apikeys', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(newKeyForm),
       });
-      const data = await res.json();
-      if (data.success && data.data) {
-        setApiKeysList([data.data, ...apiKeysList]);
-        setShowAddKeyModal(false);
-        setNewKeyForm({ label: '', key_value: '', category: 'Database' });
-        showToast('Secret key saved to secure vault!');
-      } else {
-        showToast(data.detail || 'Failed to save key');
-      }
-    } catch (err) {
-      showToast('Error saving key to vault.');
+      setApiKeysList(prev => [data.data, ...prev]);
+      setShowAddKeyModal(false);
+      setNewKeyForm({ label: '', key_value: '', category: 'Database' });
+      showToast('Secret encrypted and saved.');
+      refreshAudit();
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      setPendingAction('');
     }
   };
 
   const handleDeleteApiKey = async (id) => {
+    if (!window.confirm('Permanently delete this stored secret?')) return;
+    setPendingAction(`delete-key:${id}`);
     try {
-      const res = await fetch(`/api/v1/apikeys/${id}`, { method: 'DELETE' });
-      const data = await res.json();
-      if (data.success) {
-        setApiKeysList(apiKeysList.filter(k => k.id !== id));
-        showToast('Key removed from vault.');
-      }
-    } catch (err) {
-      showToast('Error removing key.');
+      await requestJson(`/api/v1/apikeys/${id}`, { method: 'DELETE' });
+      setApiKeysList(prev => prev.filter(key => key.id !== id));
+      setRevealedKeys(prev => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      showToast('Stored secret deleted.');
+      refreshAudit();
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      setPendingAction('');
     }
   };
 
-  const copyToClipboard = (text, label) => {
-    navigator.clipboard.writeText(text);
-    showToast(`Copied ${label} to clipboard!`);
+  const revealKey = async (id) => {
+    const data = await requestJson(`/api/v1/apikeys/${id}/reveal`);
+    return data.data.key_value;
+  };
+
+  const toggleRevealedKey = async (id) => {
+    if (revealedKeys[id]) {
+      setRevealedKeys(prev => ({ ...prev, [id]: '' }));
+      return;
+    }
+    setPendingAction(`reveal-key:${id}`);
+    try {
+      const value = await revealKey(id);
+      setRevealedKeys(prev => ({ ...prev, [id]: value }));
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      setPendingAction('');
+    }
+  };
+
+  const copyToClipboard = async (item) => {
+    try {
+      const text = revealedKeys[item.id] || await revealKey(item.id);
+      await navigator.clipboard.writeText(text);
+      showToast(`Copied ${item.label} to clipboard.`);
+    } catch (error) {
+      showToast(error.message || 'Clipboard access failed.');
+    }
+  };
+
+  const copyText = async (text, label) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(`Copied ${label}.`);
+    } catch {
+      showToast('Clipboard access failed.');
+    }
   };
 
   const handleSaveSystemSettings = async () => {
     setIsSavingSettings(true);
     try {
-      const res = await fetch('/api/v1/settings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      await requestJson('/api/v1/settings', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           razorpay_key_id: settings.razorpayKeyId,
           razorpay_key_secret: settings.razorpayKeySecret,
@@ -265,21 +351,30 @@ export default function SuperAdminPage() {
           supabase_url: settings.supabaseUrl,
           supabase_publishable_key: settings.supabasePublishableKey,
           groq_api_key: settings.groqApiKey,
-          active_campus: settings.activeCampus,
-          maintenance_mode: settings.maintenanceMode,
-          meta_app_id: settings.metaAppId
-        })
+        }),
       });
-      const data = await res.json();
-      if (data.success) {
-        showToast('System configurations saved to environment!');
-      } else {
-        showToast(data.detail || 'Error saving settings');
-      }
-    } catch (err) {
-      showToast('Failed to save settings.');
+      const saved = await requestJson('/api/v1/settings');
+      setSettings(settingsFromResponse(saved.data));
+      setSettingsConfigured(saved.data);
+      showToast('Settings saved to backend .env.');
+      const status = await requestJson('/api/v1/admin/status');
+      setAdminStatus(status);
+      refreshAudit();
+    } catch (error) {
+      showToast(error.message);
     } finally {
       setIsSavingSettings(false);
+    }
+  };
+
+  const reloadSettings = async () => {
+    try {
+      const data = await requestJson('/api/v1/settings');
+      setSettings(settingsFromResponse(data.data));
+      setSettingsConfigured(data.data);
+      showToast('Settings reloaded from backend .env.');
+    } catch (error) {
+      showToast(error.message);
     }
   };
 
@@ -287,39 +382,60 @@ export default function SuperAdminPage() {
   const handleCreateGoogleForm = async (e) => {
     e.preventDefault();
     if (!newGoogleForm.title.trim() || !newGoogleForm.google_form_url.trim()) return;
-
+    setPendingAction('create-form');
     try {
-      const res = await fetch('/api/v1/forms', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newGoogleForm)
+      const data = await requestJson('/api/v1/forms', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(newGoogleForm),
       });
-      const data = await res.json();
-      if (data.success && data.form) {
-        setFormsList([data.form, ...formsList]);
-        setShowCreateFormModal(false);
-        setNewGoogleForm({ title: '', category: 'Club Audition', google_form_url: '' });
-        showToast('Google Form linked and published successfully!');
-      }
-    } catch (err) {
-      showToast('Error registering Google Form.');
+      setFormsList(prev => [data.form, ...prev]);
+      setShowCreateFormModal(false);
+      setNewGoogleForm({ title: '', category: 'Club Audition', google_form_url: '' });
+      showToast('Google Form linked.');
+      refreshAudit();
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      setPendingAction('');
+    }
+  };
+
+  const deleteRecord = async (type, id) => {
+    if (!window.confirm(`Delete this ${type}? This cannot be undone.`)) return;
+    setPendingAction(`delete-${type}:${id}`);
+    try {
+      await requestJson(`/api/v1/${type}/${id}`, { method: 'DELETE' });
+      if (type === 'notices') setNotices(prev => prev.filter(item => item.id !== id));
+      if (type === 'forms') setFormsList(prev => prev.filter(item => item.id !== id));
+      showToast(`${type === 'notices' ? 'Notice' : 'Form'} deleted.`);
+      refreshAudit();
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      setPendingAction('');
     }
   };
 
   // Club Ownership Handlers
-  const handleTransferOwnership = (clubId, newOwnerName, newEmail) => {
-    setClubs(prev => prev.map(c => {
-      if (c.id === clubId) {
-        return {
-          ...c,
-          lead: newOwnerName,
-          leadEmail: newEmail
-        };
-      }
-      return c;
-    }));
-    setSelectedClub(null);
-    showToast('Club ownership successfully transferred.');
+  const handleTransferOwnership = async (clubId, newOwnerName, newEmail) => {
+    if (!newOwnerName.trim() || !newEmail.trim()) {
+      showToast('Lead name and a valid email are required.');
+      return;
+    }
+    setIsTransferring(true);
+    try {
+      const data = await requestJson('/api/v1/clubs', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clubId, lead: newOwnerName.trim(), leadEmail: newEmail.trim().toLowerCase() }),
+      });
+      setClubs(prev => prev.map(club => club.id === clubId ? data.data : club));
+      setSelectedClub(null);
+      showToast('Club ownership transferred and saved.');
+      refreshAudit();
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      setIsTransferring(false);
+    }
   };
 
   // Notice Creator - pushes live to backend database & broadcasts to site
@@ -327,26 +443,24 @@ export default function SuperAdminPage() {
     e.preventDefault();
     if (!newNotice.title.trim()) return;
 
+    setPendingAction('create-notice');
     try {
-      const res = await fetch('/api/v1/notices', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      const data = await requestJson('/api/v1/notices', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          title: newNotice.title,
-          category: newNotice.category,
-          badge: newNotice.badge || 'NEW',
-          excerpt: newNotice.excerpt
-        })
+          title: newNotice.title, category: newNotice.category,
+          badge: newNotice.badge || 'NEW', excerpt: newNotice.excerpt,
+        }),
       });
-      const data = await res.json();
-      if (data.success && data.notice) {
-        setNotices([data.notice, ...notices]);
-        setShowNewNoticeModal(false);
-        setNewNotice({ title: '', category: 'Urgent Alert', badge: 'NEW', excerpt: '' });
-        showToast('Campus notice published live to website (/notices)!');
-      }
-    } catch (err) {
-      showToast('Error publishing notice.');
+      setNotices(prev => [data.notice, ...prev]);
+      setShowNewNoticeModal(false);
+      setNewNotice({ title: '', category: 'Urgent Alert', badge: 'NEW', excerpt: '' });
+      showToast('Campus notice published.');
+      refreshAudit();
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      setPendingAction('');
     }
   };
 
@@ -360,15 +474,13 @@ export default function SuperAdminPage() {
 
     setIsReformattingNotice(true);
     try {
-      const res = await fetch('/api/v1/notices/ai-reformat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      const data = await requestJson('/api/v1/notices/ai-reformat', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           rough_text: textToFormat,
           tone: 'Authoritative & Engaging Campus Circular'
         })
       });
-      const data = await res.json();
       if (data.success && data.reformatted) {
         setNewNotice({
           title: data.reformatted.title || newNotice.title,
@@ -381,100 +493,96 @@ export default function SuperAdminPage() {
         showToast(data.detail || 'AI Reformat error');
       }
     } catch (err) {
-      showToast('Failed to connect to AI reformat service.');
+      showToast(err.message || 'Failed to connect to AI reformat service.');
     } finally {
       setIsReformattingNotice(false);
     }
   };
 
-  // Social Broadcast Dispatcher
-  const handleDispatchSocial = () => {
-    if (!socialBroadcastText.trim()) return;
-    showToast(`Broadcast published across ${selectedChannels.length} social platforms!`);
-    setSocialBroadcastText('');
-  };
-
-  // Live Social Metric Update Handler (persists to backend & state)
-  const handleSaveSocialUpdate = async (platform) => {
-    try {
-      const res = await fetch('/api/v1/socials/update', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          platform,
-          handle: socialEditForm.handle,
-          followers: socialEditForm.followers,
-          engagement: socialEditForm.engagement
-        })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setSocials(prev => ({
-          ...prev,
-          [platform]: {
-            ...prev[platform],
-            handle: socialEditForm.handle,
-            followers: socialEditForm.followers,
-            engagement: socialEditForm.engagement
-          }
-        }));
-        setEditingSocialPlatform(null);
-        showToast(`${platform.toUpperCase()} live stats upgraded successfully!`);
-      }
-    } catch (e) {
-      showToast('Saved locally!');
-      setSocials(prev => ({
-        ...prev,
-        [platform]: {
-          ...prev[platform],
-          handle: socialEditForm.handle,
-          followers: socialEditForm.followers,
-          engagement: socialEditForm.engagement
-        }
-      }));
-      setEditingSocialPlatform(null);
-    }
-  };
-
-  // Sync Meta Graph with verified App ID 29385151124414706
-  const handleSyncMeta = async () => {
-    setIsSyncingMeta(true);
-    try {
-      const res = await fetch('/api/v1/socials/meta/sync', { method: 'POST' });
-      const data = await res.json();
-      if (data.success) {
-        showToast('Meta Graph Live Synced (App ID 29385151124414706 verified)');
-      } else {
-        showToast('Meta verified in local test mode');
-      }
-    } catch (e) {
-      showToast('Meta App connected');
-    } finally {
-      setIsSyncingMeta(false);
-    }
-  };
-
-  // Sync Instagram Live Posts
+  // Refresh saved Instagram publication records
   const handleSyncInstagramPosts = async () => {
     setIsSyncingPosts(true);
     try {
-      const res = await fetch('/api/v1/socials/posts/sync', { method: 'POST' });
-      const data = await res.json();
-      if (data.success && data.posts) {
-        setInstagramPosts(data.posts);
-        showToast('Instagram post views, likes, & shares synced!');
-      }
-    } catch (e) {
-      showToast('Error syncing Instagram posts');
+      const data = await requestJson('/api/v1/socials/posts');
+      setInstagramPosts(data.posts || []);
+      showToast('Saved Instagram posts refreshed.');
+    } catch (error) {
+      showToast(error.message);
     } finally {
       setIsSyncingPosts(false);
     }
   };
 
-  // Refund Razorpay Order
-  const handleRefundOrder = (orderId) => {
-    setOrders(prev => prev.map(o => o.orderId === orderId ? { ...o, status: 'refunded', captured: false } : o));
-    showToast(`Refund processed for ${orderId}`);
+  const syncOrders = async () => {
+    setIsSyncingOrders(true);
+    try {
+      const data = await requestJson('/api/v1/payments/orders');
+      setOrders(data.orders || []);
+      setIsRazorpayConfigured(!!data.configured);
+      showToast('Razorpay orders refreshed.');
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      setIsSyncingOrders(false);
+    }
+  };
+
+  const handleRefundOrder = async (order) => {
+    if (!window.confirm(`Refund the full remaining amount for ${order.orderId}? This creates a real Razorpay refund.`)) return;
+    setPendingAction(`refund:${order.orderId}`);
+    try {
+      await requestJson(`/api/v1/payments/refund/${order.paymentId || order.orderId}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: 'Refund requested by superadmin' }),
+      });
+      showToast('Razorpay refund created. Refreshing its current status.');
+      await syncOrders();
+      refreshAudit();
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      setPendingAction('');
+    }
+  };
+
+  const toggleEventFeature = async (event) => {
+    setPendingAction(`feature:${event.id}`);
+    try {
+      const data = await requestJson(`/api/v1/admin/events/${event.id}/feature`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: event.title, featured: !event.featured }),
+      });
+      setEvents(prev => prev.map(item => item.id === event.id ? { ...item, featured: data.featured } : item));
+      showToast(data.featured ? 'Event featured.' : 'Event removed from featured.');
+      refreshAudit();
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      setPendingAction('');
+    }
+  };
+
+  const exportRegistrations = async (event) => {
+    setPendingAction(`export:${event.id}`);
+    try {
+      const response = await fetch(`/api/v1/admin/events/${event.id}/registrations.csv`);
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || 'RSVP export failed.');
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `${event.id}-registrations.csv`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      showToast(event.attendees ? 'RSVP CSV downloaded.' : 'No registrations yet; an empty CSV was downloaded.');
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      setPendingAction('');
+    }
   };
 
   // Style Tokens based on theme
@@ -497,12 +605,40 @@ export default function SuperAdminPage() {
     itemBorder: darkMode ? 'border-[#E11D48]/30' : 'border-neutral-200'
   };
 
+  const query = searchQuery.trim().toLowerCase();
+  const filteredClubs = clubs.filter(club => matchesSearch(`${club.name} ${club.lead} ${club.leadEmail} ${club.category}`, query));
+  const filteredEvents = events.filter(event => matchesSearch(`${event.title} ${event.club} ${event.venue}`, query));
+  const filteredNotices = notices.filter(notice => matchesSearch(`${notice.title} ${notice.category} ${notice.excerpt}`, query));
+  const filteredForms = formsList.filter(form => matchesSearch(`${form.title} ${form.category}`, query));
+  const filteredOrders = orders.filter(order => matchesSearch(`${order.orderId} ${order.title} ${order.user} ${order.email}`, query));
+  const filteredKeys = apiKeysList.filter(item => matchesSearch(`${item.label} ${item.category}`, query));
+  const paymentVolume = orders
+    .filter(order => ['captured', 'partially_refunded'].includes(order.status))
+    .reduce((total, order) => total + Number(order.amount) - Number(order.amountRefunded || 0), 0);
+
+  if (!authChecked) {
+    return <div className={`min-h-screen ${theme.bgPage} ${theme.textPrimary} flex items-center justify-center p-6`}><p className="font-bold">Checking superadmin session...</p></div>;
+  }
+
+  if (sessionUser?.role !== 'superadmin') {
+    return (
+      <div className="min-h-screen bg-[#E11D48] flex items-center justify-center p-6">
+        <div className={`max-w-md border-2 border-black bg-white text-black rounded-2xl p-6 ${theme.shadow} text-center space-y-4`}>
+          <ShieldCheck className="w-10 h-10 text-[#E11D48] mx-auto" />
+          <h1 className="text-2xl font-black font-arc-display">Superadmin access required</h1>
+          <p className="text-sm text-neutral-600">Sign in with an authorized superadmin account to manage the platform.</p>
+          <Link href="/login" className="inline-block bg-[#E11D48] text-white font-black text-sm px-5 py-2.5 rounded-xl border-2 border-black">Go to login</Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className={`min-h-screen ${theme.bgPage} ${theme.textPrimary} flex flex-col font-sans transition-colors duration-300`}>
+    <div className={`admin-shell min-h-screen min-w-0 ${theme.bgPage} ${theme.textPrimary} flex flex-col font-sans transition-colors duration-300`}>
       
       {/* Toast Notification */}
       {toastMessage && (
-        <div className={`fixed bottom-6 right-6 z-50 ${darkMode ? 'bg-[#E11D48] text-white' : 'bg-[#140508] text-[#FFFDF5]'} border-2 border-black px-5 py-3 rounded-xl shadow-[4px_4px_0px_0px_#E11D48] flex items-center gap-3 animate-bounce`}>
+        <div role="status" className={`fixed bottom-4 right-4 left-4 sm:left-auto sm:bottom-6 sm:right-6 z-50 max-w-sm sm:max-w-md ${darkMode ? 'bg-[#E11D48] text-white' : 'bg-[#140508] text-[#FFFDF5]'} border-2 border-black px-4 py-3 rounded-xl shadow-[4px_4px_0_0_rgba(136,19,55,0.35)] flex items-center gap-3`}>
           <Sparkles className="w-5 h-5 text-white" />
           <span className="font-bold text-sm">{toastMessage}</span>
         </div>
@@ -510,8 +646,8 @@ export default function SuperAdminPage() {
 
       {/* Top Banner Navigation - Solid Red Brand Theme with Integrated Downward Scallop */}
       <header className="sticky top-0 z-40 bg-[#E11D48] text-white">
-        <div className="w-full px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
+        <div className="w-full px-3 sm:px-6 lg:px-8 min-h-16 py-2 flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             {/* Mobile Sidebar Hamburger Toggle */}
             <button
               type="button"
@@ -522,15 +658,16 @@ export default function SuperAdminPage() {
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
 
-            <div>
-              <span className="text-3xl sm:text-4xl font-black tracking-tight font-arc-display flex items-center gap-2.5 text-white">
-                afterclass <span className="bg-[#FACC15] text-black text-xs sm:text-sm font-black italic px-3 py-1 rounded-lg uppercase tracking-wider inline-block border-2 border-black shadow-[3px_3px_0_0_#000] -rotate-1 hover:rotate-0 transition-transform">SUPERADMIN</span>
+            <div className="min-w-0">
+              <span className="text-[clamp(1.35rem,5vw,2.25rem)] leading-none font-black tracking-tight font-arc-display flex items-center gap-2 text-white">
+                <span className="whitespace-nowrap">afterclass</span>
+                <span className="hidden min-[420px]:inline-block bg-[#FACC15] text-black text-[10px] sm:text-xs font-black italic px-2 sm:px-3 py-1 rounded-lg uppercase tracking-wider border-2 border-black shadow-[3px_3px_0_0_#000] -rotate-1">SUPERADMIN</span>
               </span>
             </div>
           </div>
 
           {/* Quick Search, Theme Toggle & Status */}
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <div className="hidden md:flex items-center gap-2 bg-white/10 border-2 border-white/20 rounded-lg px-3 py-1.5 text-white">
               <Search className="w-4 h-4 text-white/70" />
               <input 
@@ -550,38 +687,14 @@ export default function SuperAdminPage() {
                 setDarkMode(nextMode);
                 showToast(`Switched to ${nextMode ? 'Dark' : 'Light'} Mode`);
               }}
-              title="Toggle Theme"
-              className={`px-3 py-2 rounded-xl border-2 border-black font-black text-xs shadow-[3px_3px_0_0_#000] hover:scale-105 active:translate-x-0.5 active:translate-y-0.5 transition-all flex items-center gap-2 ${
-                darkMode 
-                  ? 'bg-[#FACC15] text-black hover:bg-[#EAB308]' 
-                  : 'bg-[#140508] text-[#FACC15] hover:bg-[#20070d] shadow-[3px_3px_0_0_#FACC15]'
-              }`}
+              aria-label={`Switch to ${darkMode ? 'light' : 'dark'} mode`}
+              aria-pressed={darkMode}
+              className="h-11 w-11 sm:w-auto shrink-0 rounded-full border border-white/30 bg-[#140508]/15 px-0 sm:px-3.5 text-white shadow-sm backdrop-blur-sm hover:border-white/50 hover:bg-black/20 active:bg-black/30 transition-colors flex items-center justify-center gap-2.5"
             >
-              {darkMode ? (
-                <>
-                  <div className="p-0.5 bg-black/10 rounded-md">
-                    <Sun className="w-4 h-4 text-black fill-black" />
-                  </div>
-                  <span className="text-black uppercase tracking-wider text-[11px] font-black">Light Mode</span>
-                </>
-              ) : (
-                <>
-                  <div className="p-0.5 bg-white/10 rounded-md">
-                    <Moon className="w-4 h-4 text-[#FACC15] fill-[#FACC15]" />
-                  </div>
-                  <span className="text-[#FACC15] uppercase tracking-wider text-[11px] font-black">Dark Mode</span>
-                </>
-              )}
+              {darkMode ? <Sun className="h-[18px] w-[18px]" strokeWidth={1.8} /> : <Moon className="h-[18px] w-[18px]" strokeWidth={1.8} />}
+              <span className="hidden sm:inline text-xs font-bold tracking-wide">{darkMode ? 'Light mode' : 'Dark mode'}</span>
             </button>
 
-            <Link 
-              href="/"
-              target="_blank"
-              className="hidden sm:flex items-center gap-1.5 text-xs font-bold border-2 border-black bg-white text-black px-3 py-2 rounded-xl shadow-[2px_2px_0_0_#000] hover:bg-neutral-100 transition-colors"
-            >
-              <span>View Site</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </Link>
           </div>
         </div>
 
@@ -639,13 +752,14 @@ export default function SuperAdminPage() {
           <div className="flex flex-col gap-2 pt-4 sm:pt-6">
             {[
               { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, badge: 'Live' },
-              { id: 'socials', label: 'Social Media Hub', icon: Share2, badge: '4 synced' },
+              { id: 'socials', label: 'Social Media Hub', icon: Share2 },
               { id: 'clubs', label: 'Clubs & Owners', icon: ShieldCheck, count: clubs.length },
-              { id: 'events', label: 'Events Management', icon: CalendarDays, count: events.length },
+              { id: 'manage-admins', label: 'Manage Admin', icon: UserCheck, count: clubAdmins.length + dhandaAdmins.length },
+              { id: 'events', label: 'Events Management', icon: CalendarDays, count: events.length + submittedEvents.length },
               { id: 'notices', label: 'Notices Broadcast', icon: BellRing, count: notices.length },
               { id: 'forms', label: 'Google Forms', icon: FileSpreadsheet, badge: `${formsList.length} active` },
-              { id: 'apikeys', label: 'API Keys & Notes', icon: Key, badge: `${apiKeysList.length} stored` },
-              { id: 'razorpay', label: 'Razorpay Ledger', icon: CreditCard, badge: '₹' },
+              { id: 'apikeys', label: 'API Keys & Notes', icon: Key },
+              { id: 'razorpay', label: 'Razorpay Ledger', icon: CreditCard },
               { id: 'profile', label: 'SuperAdmin Profile', icon: UserCheck },
               { id: 'settings', label: 'System Settings', icon: Settings },
             ].map((tab) => {
@@ -692,11 +806,32 @@ export default function SuperAdminPage() {
                 </button>
               );
             })}
+
+            <div className="pt-4 mt-4 border-t border-black/10 dark:border-white/10">
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    localStorage.removeItem('afterclass_auth_user');
+                  } catch {}
+                  window.location.href = '/login';
+                }}
+                className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl font-black text-xs transition-all border-2 border-black bg-[#E11D48] text-white shadow-[3px_3px_0px_#000] hover:bg-[#881337] cursor-pointer"
+              >
+                <LogOut className="w-4 h-4 shrink-0" />
+                <span className="whitespace-nowrap">Logout</span>
+              </button>
+            </div>
           </div>
         </aside>
 
         {/* Content Pane */}
-        <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 max-w-7xl">
+        <main className="@container/admin flex-1 min-w-0 p-3 min-[420px]:p-4 sm:p-6 lg:p-8 max-w-7xl">
+          {dataError && (
+            <div role="alert" className="mb-4 rounded-xl border-2 border-amber-500 bg-amber-50 p-3 text-xs font-bold text-amber-950 dark:bg-amber-950/40 dark:text-amber-200">
+              {dataError}
+            </div>
+          )}
           
           {/* TAB 1: DASHBOARD */}
           {activeTab === 'dashboard' && (
@@ -720,21 +855,19 @@ export default function SuperAdminPage() {
               </div>
 
               {/* Real Metrics KPI Grid */}
-              <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+              <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 sm:gap-4">
                 
                 {/* 1. Razorpay Volume (Net Volume) */}
                 <div className={`${darkMode ? 'bg-[#062419] border-emerald-500/50 shadow-[3px_3px_0_0_#10B981] sm:shadow-[4px_4px_0_0_#10B981]' : 'bg-[#ECFDF5] border-black shadow-[3px_3px_0_0_#059669] sm:shadow-[4px_4px_0_0_#059669]'} border-2 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between`}>
                   <div className="flex items-center justify-between">
-                    <span className={`text-[10px] sm:text-xs font-black uppercase truncate pr-1 ${darkMode ? 'text-emerald-300' : 'text-emerald-800'}`}>Razorpay Volume</span>
+                    <span className={`text-[10px] sm:text-xs font-black uppercase min-w-0 pr-1 leading-tight ${darkMode ? 'text-emerald-300' : 'text-emerald-800'}`}>Razorpay Volume</span>
                     <div className="p-1.5 sm:p-2 bg-emerald-500 text-white rounded-lg sm:rounded-xl border border-black shadow-[1px_1px_0_0_#000] shrink-0">
                       <CreditCard className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                   </div>
                   <div className="my-2 sm:my-3">
-                    <div className={`text-xl sm:text-3xl font-black font-arc-display ${darkMode ? 'text-white' : 'text-emerald-950'}`}>₹0</div>
-                    <div className="text-[10px] sm:text-xs font-bold text-neutral-500 mt-0.5 sm:mt-1 flex items-center gap-0.5">
-                      Net Income (0 live charges)
-                    </div>
+                    <div className={`text-[clamp(1.15rem,2.2vw,1.75rem)] font-black font-arc-display leading-tight break-words ${darkMode ? 'text-white' : 'text-emerald-950'}`}>{paymentVolume.toLocaleString('en-IN')}</div>
+                    <div className="text-[10px] sm:text-xs font-bold text-neutral-500 mt-0.5 sm:mt-1">Captured minus refunded</div>
                   </div>
                   <div className={`text-[10px] sm:text-xs font-semibold border-t pt-1.5 sm:pt-2 truncate ${darkMode ? 'border-emerald-700/50 text-emerald-200/80' : 'border-emerald-200 text-emerald-700'}`}>
                     Active Campus Gateway
@@ -744,68 +877,68 @@ export default function SuperAdminPage() {
                 {/* 2. Stored API Keys & Credentials */}
                 <div className={`${darkMode ? 'bg-[#0c1b29] border-sky-500/50 shadow-[3px_3px_0_0_#0284C7] sm:shadow-[4px_4px_0_0_#0284C7]' : 'bg-[#F0F9FF] border-black shadow-[3px_3px_0_0_#0284C7] sm:shadow-[4px_4px_0_0_#0284C7]'} border-2 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between`}>
                   <div className="flex items-center justify-between">
-                    <span className={`text-[10px] sm:text-xs font-black uppercase truncate pr-1 ${darkMode ? 'text-sky-300' : 'text-sky-800'}`}>API & Vault Keys</span>
+                    <span className={`text-[10px] sm:text-xs font-black uppercase min-w-0 pr-1 leading-tight ${darkMode ? 'text-sky-300' : 'text-sky-800'}`}>Stored Secrets</span>
                     <div className="p-1.5 sm:p-2 bg-sky-500 text-white rounded-lg sm:rounded-xl border border-black shadow-[1px_1px_0_0_#000] shrink-0">
                       <Key className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                   </div>
                   <div className="my-2 sm:my-3">
-                    <div className={`text-xl sm:text-3xl font-black font-arc-display ${darkMode ? 'text-white' : 'text-sky-950'}`}>{apiKeysList.length} Keys</div>
+                    <div className={`text-[clamp(1.15rem,2.2vw,1.75rem)] font-black font-arc-display leading-tight break-words ${darkMode ? 'text-white' : 'text-sky-950'}`}>{apiKeysList.length} Keys</div>
                     <div className="text-[10px] sm:text-xs font-bold text-sky-600 dark:text-sky-400 mt-0.5 sm:mt-1 flex items-center gap-0.5">
-                      <ShieldCheck className="w-3 h-3 sm:w-3.5 sm:h-3.5" /> Supabase & Groq
+                      <ShieldCheck className="w-3 h-3 sm:w-3.5 sm:h-3.5" /> Superadmin only
                     </div>
                   </div>
                   <div className={`text-[10px] sm:text-xs font-semibold border-t pt-1.5 sm:pt-2 truncate ${darkMode ? 'border-sky-700/50 text-sky-200/80' : 'border-sky-200 text-sky-700'}`}>
-                    Verified local vault
+                    Encrypted at rest
                   </div>
                 </div>
 
                 {/* 2. Registered Clubs */}
                 <div className={`${darkMode ? 'bg-[#2b1900] border-amber-500/50 shadow-[3px_3px_0_0_#F59E0B] sm:shadow-[4px_4px_0_0_#F59E0B]' : 'bg-[#FFFBEB] border-black shadow-[3px_3px_0_0_#D97706] sm:shadow-[4px_4px_0_0_#D97706]'} border-2 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between`}>
                   <div className="flex items-center justify-between">
-                    <span className={`text-[10px] sm:text-xs font-black uppercase truncate pr-1 ${darkMode ? 'text-amber-300' : 'text-amber-800'}`}>Active Clubs</span>
+                    <span className={`text-[10px] sm:text-xs font-black uppercase min-w-0 pr-1 leading-tight ${darkMode ? 'text-amber-300' : 'text-amber-800'}`}>Active Clubs</span>
                     <div className="p-1.5 sm:p-2 bg-amber-500 text-black rounded-lg sm:rounded-xl border border-black shadow-[1px_1px_0_0_#000] shrink-0">
                       <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                   </div>
                   <div className="my-2 sm:my-3">
-                    <div className={`text-xl sm:text-3xl font-black font-arc-display ${darkMode ? 'text-white' : 'text-amber-950'}`}>{clubs.length} Clubs</div>
+                    <div className={`text-[clamp(1.15rem,2.2vw,1.75rem)] font-black font-arc-display leading-tight break-words ${darkMode ? 'text-white' : 'text-amber-950'}`}>{clubs.length} Clubs</div>
                     <div className={`text-[10px] sm:text-xs font-bold mt-0.5 sm:mt-1 truncate ${darkMode ? 'text-amber-300' : 'text-amber-700'}`}>
-                      12 Campus Chapters
+                      Database records
                     </div>
                   </div>
                   <div className={`text-[10px] sm:text-xs font-semibold border-t pt-1.5 sm:pt-2 truncate ${darkMode ? 'border-amber-700/50 text-amber-200/80' : 'border-amber-200 text-amber-700'}`}>
-                    Student verified leads
+                    Ownership records
                   </div>
                 </div>
 
                 {/* 3. Google Forms */}
                 <div className={`${darkMode ? 'bg-[#0f172a] border-indigo-500/50 shadow-[3px_3px_0_0_#6366F1] sm:shadow-[4px_4px_0_0_#6366F1]' : 'bg-[#EEF2FF] border-black shadow-[3px_3px_0_0_#4F46E5] sm:shadow-[4px_4px_0_0_#4F46E5]'} border-2 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between`}>
                   <div className="flex items-center justify-between">
-                    <span className={`text-[10px] sm:text-xs font-black uppercase truncate pr-1 ${darkMode ? 'text-indigo-300' : 'text-indigo-800'}`}>Google Forms</span>
+                    <span className={`text-[10px] sm:text-xs font-black uppercase min-w-0 pr-1 leading-tight ${darkMode ? 'text-indigo-300' : 'text-indigo-800'}`}>Google Forms</span>
                     <div className="p-1.5 sm:p-2 bg-indigo-600 text-white rounded-lg sm:rounded-xl border border-black shadow-[1px_1px_0_0_#000] shrink-0">
                       <FileSpreadsheet className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                   </div>
                   <div className="my-2 sm:my-3">
-                    <div className={`text-xl sm:text-3xl font-black font-arc-display ${darkMode ? 'text-white' : 'text-neutral-900'}`}>{formsList.length} Active</div>
+                    <div className={`text-[clamp(1.15rem,2.2vw,1.75rem)] font-black font-arc-display leading-tight break-words ${darkMode ? 'text-white' : 'text-neutral-900'}`}>{formsList.length} Active</div>
                     <div className={`text-[10px] sm:text-xs font-bold mt-0.5 sm:mt-1 ${darkMode ? 'text-indigo-300' : 'text-indigo-700'}`}>Recruitment & Stalls</div>
                   </div>
                   <div className={`text-[10px] sm:text-xs font-semibold border-t pt-1.5 sm:pt-2 truncate ${darkMode ? 'border-indigo-700/50 text-indigo-200/80' : 'border-indigo-200 text-indigo-700'}`}>
-                    Direct Google Integration
+                    Linked form URLs
                   </div>
                 </div>
 
                 {/* 4. Live Campus Notices */}
                 <div className={`${darkMode ? 'bg-[#290812] border-rose-500/50 shadow-[3px_3px_0_0_#F43F5E] sm:shadow-[4px_4px_0_0_#F43F5E]' : 'bg-[#FFF1F2] border-black shadow-[3px_3px_0_0_#E11D48] sm:shadow-[4px_4px_0_0_#E11D48]'} border-2 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between`}>
                   <div className="flex items-center justify-between">
-                    <span className={`text-[10px] sm:text-xs font-black uppercase truncate pr-1 ${darkMode ? 'text-rose-300' : 'text-rose-800'}`}>Campus Notices</span>
+                    <span className={`text-[10px] sm:text-xs font-black uppercase min-w-0 pr-1 leading-tight ${darkMode ? 'text-rose-300' : 'text-rose-800'}`}>Campus Notices</span>
                     <div className="p-1.5 sm:p-2 bg-[#E11D48] text-white rounded-lg sm:rounded-xl border border-black shadow-[1px_1px_0_0_#000] shrink-0">
                       <BellRing className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                   </div>
                   <div className="my-2 sm:my-3">
-                    <div className={`text-xl sm:text-3xl font-black font-arc-display ${darkMode ? 'text-white' : 'text-rose-950'}`}>{notices.length} Broadcasts</div>
+                    <div className={`text-[clamp(1.15rem,2.2vw,1.75rem)] font-black font-arc-display leading-tight break-words ${darkMode ? 'text-white' : 'text-rose-950'}`}>{notices.length} Broadcasts</div>
                     <div className={`text-[10px] sm:text-xs font-bold mt-0.5 sm:mt-1 truncate ${darkMode ? 'text-rose-300' : 'text-rose-700'}`}>
                       Synced to /notices
                     </div>
@@ -827,15 +960,15 @@ export default function SuperAdminPage() {
                       <div>
                         <div className="flex items-center gap-2">
                           <span className="text-[10px] font-black uppercase tracking-wider bg-gradient-to-r from-pink-500 via-rose-500 to-amber-500 text-white px-2 py-0.5 rounded border border-black shadow-[1px_1px_0_0_#000]">
-                            INSTAGRAM @after.amity
+                            SAVED POSTS
                           </span>
                           <span className="text-[10px] font-mono text-emerald-600 font-bold flex items-center gap-1">
-                            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" /> Live Stats
+                            <span className="w-2 h-2 rounded-full bg-neutral-400" /> Saved Posts
                           </span>
                         </div>
                         <h2 className="text-base sm:text-lg font-black font-arc-display flex items-center gap-2 mt-1">
                           <Share2 className="w-5 h-5 text-[#E11D48]" />
-                          Post Velocity: Views, Likes & Shares
+                          Saved Instagram Posts
                         </h2>
                       </div>
                       <div className="flex items-center gap-2">
@@ -846,13 +979,14 @@ export default function SuperAdminPage() {
                           className="bg-[#E11D48] text-white text-[11px] font-black px-3 py-1.5 rounded-xl border-2 border-black shadow-[2px_2px_0_0_#000] hover:bg-[#881337] transition-all flex items-center gap-1.5 disabled:opacity-50"
                         >
                           <RefreshCw className={`w-3.5 h-3.5 ${isSyncingPosts ? 'animate-spin' : ''}`} />
-                          <span>{isSyncingPosts ? 'Syncing...' : 'Fetch Live Stats'}</span>
+                          <span>{isSyncingPosts ? 'Refreshing...' : 'Refresh Posts'}</span>
                         </button>
                       </div>
                     </div>
 
                     {/* Posts Cards Grid with Date, Views, Likes, Shares */}
                     <div className="space-y-3 my-2">
+                      {instagramPosts.length === 0 && <p className={`text-sm ${theme.muted} py-6 text-center`}>No saved Instagram posts yet. Publish an image from Social Hub.</p>}
                       {instagramPosts.map((post, idx) => (
                         <div 
                           key={post.id || idx}
@@ -860,41 +994,43 @@ export default function SuperAdminPage() {
                         >
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2 mb-1">
-                              <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded border border-black bg-white text-black dark:bg-neutral-800 dark:text-neutral-200">
+                              <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded border border-black bg-black text-white">
                                 {post.date_posted}
                               </span>
-                              <span className="text-[11px] font-mono text-neutral-500 truncate">
+                              <span className="text-[11px] font-mono text-neutral-600 truncate">
                                 {post.id}
                               </span>
                             </div>
-                            <p className="text-xs font-bold text-neutral-900 dark:text-neutral-100 line-clamp-1">
+                            <p className="text-xs font-bold text-neutral-900 line-clamp-1">
                               {post.caption}
                             </p>
                           </div>
 
                           {/* Stats Badges: Views, Likes, Shares */}
-                          <div className="flex items-center gap-2 shrink-0">
-                            <div className="flex items-center gap-1 bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-300 dark:border-sky-700 px-2 py-1 rounded-lg text-xs font-black" title="Total Views">
+                          <div className="flex flex-wrap items-center gap-2 min-w-0">
+                            <div className="flex items-center gap-1 bg-sky-50 text-sky-800 border border-sky-300 px-2 py-1 rounded-lg text-xs font-black" title="Total Views">
                               <Eye className="w-3.5 h-3.5" />
                               <span>{Number(post.views).toLocaleString()}</span>
                             </div>
-                            <div className="flex items-center gap-1 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-700 px-2 py-1 rounded-lg text-xs font-black" title="Total Likes">
+                            <div className="flex items-center gap-1 bg-rose-50 text-rose-800 border border-rose-300 px-2 py-1 rounded-lg text-xs font-black" title="Total Likes">
                               <Heart className="w-3.5 h-3.5 fill-rose-500 text-rose-500" />
                               <span>{Number(post.likes).toLocaleString()}</span>
                             </div>
-                            <div className="flex items-center gap-1 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 px-2 py-1 rounded-lg text-xs font-black" title="Total Shares">
+                            <div className="flex items-center gap-1 bg-emerald-50 text-emerald-800 border border-emerald-300 px-2 py-1 rounded-lg text-xs font-black" title="Total Shares">
                               <Share className="w-3.5 h-3.5 text-emerald-600" />
                               <span>{Number(post.shares).toLocaleString()}</span>
                             </div>
-                            <a
-                              href={post.permalink}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="p-1.5 rounded-lg border-2 border-black bg-[#E11D48] text-white hover:bg-[#881337] transition-colors shadow-[1px_1px_0_0_#000]"
-                              title="View Post on Instagram"
-                            >
-                              <ExternalLink className="w-3.5 h-3.5" />
-                            </a>
+                            {post.permalink && (
+                              <a
+                                href={post.permalink}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="p-1.5 rounded-lg border-2 border-black bg-[#E11D48] text-white hover:bg-[#881337] transition-colors shadow-[1px_1px_0_0_#000]"
+                                title="View Post on Instagram"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </a>
+                            )}
                           </div>
                         </div>
                       ))}
@@ -996,219 +1132,26 @@ export default function SuperAdminPage() {
 
               </div>
 
-              {/* Quick Social Dispatch Card */}
-              <div className={`${theme.cardBg} border-2 ${theme.border} rounded-2xl p-6 ${theme.shadow} flex flex-col justify-between`}>
-                <div>
-                  <h2 className="text-lg font-black font-arc-display flex items-center gap-2 mb-2">
-                    <Share2 className="w-5 h-5 text-[#E11D48]" />
-                    Social Quick Broadcast
-                  </h2>
-                  <p className={`text-xs ${theme.textMuted} font-medium mb-3`}>Post announcement to Instagram, Threads, X & LinkedIn simultaneously.</p>
-                  <textarea 
-                    rows={3}
-                    value={socialBroadcastText}
-                    onChange={(e) => setSocialBroadcastText(e.target.value)}
-                    placeholder="Write announcement for social channels..."
-                    className={`w-full text-xs font-medium border-2 ${theme.border} rounded-xl p-3 ${theme.inputBg} focus:outline-none focus:ring-2 focus:ring-[#E11D48] resize-none`}
-                  />
+              {/* Social Publishing Shortcut */}
+              <button
+                type="button"
+                onClick={() => setActiveTab('socials')}
+                className={`${theme.cardBg} border-2 ${theme.border} rounded-2xl p-6 ${theme.shadow} flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-left`}
+              >
+                <div className="flex items-start gap-4 min-w-0">
+                  <span className="w-12 h-12 shrink-0 rounded-xl bg-[#E11D48] text-white border-2 border-black flex items-center justify-center"><Share2 className="w-5 h-5" /></span>
+                  <div className="min-w-0">
+                    <h2 className="text-lg font-black font-arc-display">Create a social broadcast</h2>
+                    <p className={`text-sm ${theme.textMuted} mt-1`}>Publish to X, Threads, LinkedIn, and Reddit together, or create a separate Instagram image post.</p>
+                  </div>
                 </div>
-                <div className="flex justify-end mt-4">
-                  <button 
-                    type="button"
-                    onClick={handleDispatchSocial}
-                    className="bg-[#E11D48] text-white font-black text-xs px-6 py-2.5 rounded-xl border-2 border-black shadow-[3px_3px_0_0_#000] hover:bg-[#881337] transition-all flex items-center justify-center gap-2"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>Dispatch Broadcast</span>
-                  </button>
-                </div>
-              </div>
+                <span className="shrink-0 inline-flex items-center gap-2 text-sm font-black text-[#E11D48]">Open Social Hub <ArrowUpRight className="w-4 h-4" /></span>
+              </button>
             </div>
           )}
 
           {/* TAB 2: SOCIAL MEDIA HUB */}
-          {activeTab === 'socials' && (
-            <div className="space-y-6">
-              <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-2 ${theme.border} ${theme.cardBg} p-6 rounded-2xl ${theme.shadow}`}>
-                <div>
-                  <h1 className="text-2xl font-black font-arc-display uppercase">Campus Social Media Hub</h1>
-                  <p className={`text-sm ${theme.textMuted} font-medium mt-1`}>Live connected stats via Meta App ID: <span className="font-mono text-xs bg-[#E11D48]/10 text-[#E11D48] px-2 py-0.5 rounded font-black border border-[#E11D48]/20">29385151124414706</span></p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleSyncMeta}
-                    disabled={isSyncingMeta}
-                    className={`flex items-center gap-2 bg-[#E11D48] text-white text-xs font-bold px-3 py-2 rounded-xl border-2 border-black ${theme.shadowSm} hover:opacity-90 disabled:opacity-50`}
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${isSyncingMeta ? 'animate-spin' : ''}`} />
-                    <span>{isSyncingMeta ? 'Syncing Meta...' : 'Live Sync Meta API'}</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* 4 Column Grid for Social Profiles with Brand Theme Colors */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
-                
-                {/* 1. Instagram - Gradient Rose/Amber Accent */}
-                <div className={`${darkMode ? 'bg-[#260f1b] border-pink-500/50 shadow-[4px_4px_0_0_#EC4899]' : 'bg-[#FFF1F2] border-black shadow-[4px_4px_0_0_#F43F5E]'} border-2 rounded-2xl p-4 sm:p-5 flex flex-col justify-between`}>
-                  <div>
-                    <div className="flex items-center justify-between pb-3 border-b-2 border-pink-500/20">
-                      <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-amber-500 via-rose-500 to-purple-600 text-white flex items-center justify-center font-black text-sm border border-black">
-                          IG
-                        </div>
-                        <div>
-                          <div className="font-extrabold text-xs sm:text-sm">Instagram</div>
-                          <div className={`text-[10px] sm:text-[11px] ${theme.textMuted} font-bold truncate max-w-[90px] sm:max-w-none`}>{socials.instagram?.handle}</div>
-                        </div>
-                      </div>
-                      <span className={`text-[10px] ${darkMode ? 'bg-emerald-950/80 text-emerald-300 border-emerald-500' : 'bg-emerald-100 text-emerald-800 border-black'} font-black px-2 py-0.5 rounded border`}>SYNCED</span>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 my-4">
-                      <div className={`border-2 ${theme.border} rounded-xl p-2 ${theme.subCardBg} text-center`}>
-                        <div className="text-base sm:text-lg font-black">{socials.instagram?.followers}</div>
-                        <div className={`text-[9px] sm:text-[10px] font-bold ${theme.textMuted} uppercase`}>Followers</div>
-                      </div>
-                      <div className={`border-2 ${theme.border} rounded-xl p-2 ${theme.subCardBg} text-center`}>
-                        <div className="text-base sm:text-lg font-black">{socials.instagram?.engagement}</div>
-                        <div className={`text-[9px] sm:text-[10px] font-bold ${theme.textMuted} uppercase`}>Engagement</div>
-                      </div>
-                    </div>
-
-                    <div className="space-y-2">
-                      <div className={`text-[10px] sm:text-xs font-black uppercase ${theme.textMuted}`}>Recent Posts</div>
-                      {socials.instagram?.latestPosts?.map(p => (
-                        <div key={p.id} className={`text-xs ${theme.subCardBg} border ${theme.border} rounded-lg p-2 font-medium`}>
-                          <div className="line-clamp-1">{p.caption}</div>
-                          <div className={`text-[10px] ${theme.textMuted} font-bold mt-1`}>❤️ {p.likes} • 💬 {p.comments}</div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                {/* 2. Threads - Deep Monochrome Accent */}
-                <div className={`${darkMode ? 'bg-[#1c1c1e] border-neutral-600/50 shadow-[4px_4px_0_0_#71717A]' : 'bg-[#F4F4F5] border-black shadow-[4px_4px_0_0_#18181B]'} border-2 rounded-2xl p-4 sm:p-5 flex flex-col justify-between`}>
-                  <div>
-                    <div className="flex items-center justify-between pb-3 border-b-2 border-neutral-500/20">
-                      <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 rounded-lg bg-black text-white flex items-center justify-center font-black text-sm border border-neutral-700">
-                          🧵
-                        </div>
-                        <div>
-                          <div className="font-extrabold text-xs sm:text-sm">Threads</div>
-                          <div className={`text-[10px] sm:text-[11px] ${theme.textMuted} font-bold truncate max-w-[90px] sm:max-w-none`}>{socials.threads?.handle}</div>
-                        </div>
-                      </div>
-                      <span className={`text-[10px] ${darkMode ? 'bg-emerald-950/80 text-emerald-300 border-emerald-500' : 'bg-emerald-100 text-emerald-800 border-black'} font-black px-2 py-0.5 rounded border`}>SYNCED</span>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 my-4">
-                      <div className={`border-2 ${theme.border} rounded-xl p-2 ${theme.subCardBg} text-center`}>
-                        <div className="text-base sm:text-lg font-black">{socials.threads?.followers}</div>
-                        <div className={`text-[9px] sm:text-[10px] font-bold ${theme.textMuted} uppercase`}>Followers</div>
-                      </div>
-                      <div className={`border-2 ${theme.border} rounded-xl p-2 ${theme.subCardBg} text-center`}>
-                        <div className="text-base sm:text-lg font-black">{socials.threads?.engagement}</div>
-                        <div className={`text-[9px] sm:text-[10px] font-bold ${theme.textMuted} uppercase`}>Engagement</div>
-                      </div>
-                    </div>
-
-                    <div className="space-y-2">
-                      <div className={`text-[10px] sm:text-xs font-black uppercase ${theme.textMuted}`}>Recent Threads</div>
-                      {socials.threads?.latestThreads?.map(t => (
-                        <div key={t.id} className={`text-xs ${theme.subCardBg} border ${theme.border} rounded-lg p-2 font-medium`}>
-                          <div className="line-clamp-2">{t.text}</div>
-                          <div className={`text-[10px] ${theme.textMuted} font-bold mt-1`}>💬 {t.replies} • 🔁 {t.reposts}</div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                {/* 3. Twitter / X - Sky Blue Accent */}
-                <div className={`${darkMode ? 'bg-[#081f2e] border-sky-500/50 shadow-[4px_4px_0_0_#0EA5E9]' : 'bg-[#F0F9FF] border-black shadow-[4px_4px_0_0_#0284C7]'} border-2 rounded-2xl p-4 sm:p-5 flex flex-col justify-between`}>
-                  <div>
-                    <div className="flex items-center justify-between pb-3 border-b-2 border-sky-500/20">
-                      <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 rounded-lg bg-sky-500 text-white flex items-center justify-center font-black text-sm border border-black">
-                          𝕏
-                        </div>
-                        <div>
-                          <div className="font-extrabold text-xs sm:text-sm">Twitter / X</div>
-                          <div className={`text-[10px] sm:text-[11px] ${theme.textMuted} font-bold truncate max-w-[90px] sm:max-w-none`}>{socials.twitter?.handle}</div>
-                        </div>
-                      </div>
-                      <span className={`text-[10px] ${darkMode ? 'bg-emerald-950/80 text-emerald-300 border-emerald-500' : 'bg-emerald-100 text-emerald-800 border-black'} font-black px-2 py-0.5 rounded border`}>SYNCED</span>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 my-4">
-                      <div className={`border-2 ${theme.border} rounded-xl p-2 ${theme.subCardBg} text-center`}>
-                        <div className="text-base sm:text-lg font-black">{socials.twitter?.followers}</div>
-                        <div className={`text-[9px] sm:text-[10px] font-bold ${theme.textMuted} uppercase`}>Followers</div>
-                      </div>
-                      <div className={`border-2 ${theme.border} rounded-xl p-2 ${theme.subCardBg} text-center`}>
-                        <div className="text-base sm:text-lg font-black">{socials.twitter?.engagement}</div>
-                        <div className={`text-[9px] sm:text-[10px] font-bold ${theme.textMuted} uppercase`}>Engagement</div>
-                      </div>
-                    </div>
-
-                    <div className="space-y-2">
-                      <div className={`text-[10px] sm:text-xs font-black uppercase ${theme.textMuted}`}>Recent Tweets</div>
-                      {socials.twitter?.latestTweets?.map(tw => (
-                        <div key={tw.id} className={`text-xs ${theme.subCardBg} border ${theme.border} rounded-lg p-2 font-medium`}>
-                          <div className="line-clamp-2">{tw.text}</div>
-                          <div className={`text-[10px] ${theme.textMuted} font-bold mt-1`}>🔁 {tw.retweets} • ❤️ {tw.likes}</div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                {/* 4. LinkedIn - Indigo / Blue Accent */}
-                <div className={`${darkMode ? 'bg-[#0a1b33] border-blue-500/50 shadow-[4px_4px_0_0_#3B82F6]' : 'bg-[#EFF6FF] border-black shadow-[4px_4px_0_0_#2563EB]'} border-2 rounded-2xl p-4 sm:p-5 flex flex-col justify-between`}>
-                  <div>
-                    <div className="flex items-center justify-between pb-3 border-b-2 border-blue-500/20">
-                      <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 rounded-lg bg-[#0A66C2] text-white flex items-center justify-center font-black text-sm border border-black">
-                          in
-                        </div>
-                        <div>
-                          <div className="font-extrabold text-xs sm:text-sm">LinkedIn</div>
-                          <div className={`text-[10px] sm:text-[11px] ${theme.textMuted} font-bold truncate max-w-[90px] sm:max-w-none`}>{socials.linkedin?.handle}</div>
-                        </div>
-                      </div>
-                      <span className={`text-[10px] ${darkMode ? 'bg-emerald-950/80 text-emerald-300 border-emerald-500' : 'bg-emerald-100 text-emerald-800 border-black'} font-black px-2 py-0.5 rounded border`}>SYNCED</span>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 my-4">
-                      <div className={`border-2 ${theme.border} rounded-xl p-2 ${theme.subCardBg} text-center`}>
-                        <div className="text-base sm:text-lg font-black">{socials.linkedin?.followers}</div>
-                        <div className={`text-[9px] sm:text-[10px] font-bold ${theme.textMuted} uppercase`}>Connections</div>
-                      </div>
-                      <div className={`border-2 ${theme.border} rounded-xl p-2 ${theme.subCardBg} text-center`}>
-                        <div className="text-base sm:text-lg font-black">{socials.linkedin?.engagement}</div>
-                        <div className={`text-[9px] sm:text-[10px] font-bold ${theme.textMuted} uppercase`}>Growth</div>
-                      </div>
-                    </div>
-
-                    <div className="space-y-2">
-                      <div className={`text-[10px] sm:text-xs font-black uppercase ${theme.textMuted}`}>Recent Articles</div>
-                      {socials.linkedin?.latestUpdates?.map(u => (
-                        <div key={u.id} className={`text-xs ${theme.subCardBg} border ${theme.border} rounded-lg p-2 font-medium`}>
-                          <div className="font-bold line-clamp-1">{u.title}</div>
-                          <div className={`text-[10px] ${theme.textMuted} font-bold mt-1`}>👁️ {u.impressions} • 👍 {u.reactions}</div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-              </div>
-            </div>
-          )}
+          {activeTab === 'socials' && <SocialMediaHub darkMode={darkMode} />}
 
           {/* TAB 3: CLUBS & OWNERS MANAGEMENT */}
           {activeTab === 'clubs' && (
@@ -1223,9 +1166,79 @@ export default function SuperAdminPage() {
                 </div>
               </div>
 
+              {clubsError && (
+                <div role="alert" className="rounded-xl border-2 border-amber-500 bg-amber-50 p-4 text-sm text-amber-950 dark:bg-amber-950/40 dark:text-amber-200">
+                  Club database unavailable: {clubsError} Ownership transfers remain disabled until Supabase is reachable.
+                </div>
+              )}
+
+              {!clubsError && clubs.length === 0 && (
+                <div className={`rounded-xl border-2 border-dashed ${theme.border} ${theme.cardBg} p-8 text-center text-sm ${theme.textMuted}`}>
+                  No clubs are registered in the connected database.
+                </div>
+              )}
+
+              {query && filteredClubs.length === 0 && <p className={`text-sm ${theme.textMuted}`}>No clubs match this search.</p>}
+
+              {submittedEvents.length === 0 ? (
+                <div className={`${theme.cardBg} border-2 ${theme.border} rounded-2xl p-8 text-center text-sm ${theme.textMuted}`}>
+                  No club event submissions yet. Events submitted from the Club Leader Portal will appear here for approval.
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-lg font-black font-arc-display uppercase">
+                      Club Submissions ({submittedEvents.length})
+                    </h2>
+                    <span className="text-xs font-bold opacity-70">
+                      Approve pending events to publish them live on the website
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+                    {submittedEvents.map((ev) => (
+                      <div key={ev.id} className="space-y-3">
+                        <MainEventCard event={ev} />
+                        <div className="flex items-center gap-2.5 max-w-[400px] mx-auto px-1">
+                          {ev.status === 'approved' ? (
+                            <span className="px-3 py-1.5 rounded-xl border-2 border-black bg-emerald-500 text-white text-[11px] font-black uppercase inline-flex items-center gap-1.5">
+                              <CheckCircle2 size={14} /> Live
+                            </span>
+                          ) : (
+                            <span className="px-3 py-1.5 rounded-xl border-2 border-black bg-[#FFF1F2] text-[#E11D48] text-[11px] font-black uppercase inline-flex items-center gap-1.5">
+                              <AlertCircle size={14} className="text-[#E11D48]" /> Pending
+                            </span>
+                          )}
+                          {ev.status !== 'approved' && (
+                            <button
+                              type="button"
+                              disabled={pendingAction === `approve:${ev.id}`}
+                              onClick={() => approveSubmittedEvent(ev.id)}
+                              className="flex-1 py-2 px-3 rounded-xl border-2 border-black bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-black shadow-[2px_2px_0px_#000] cursor-pointer inline-flex items-center justify-center gap-1.5 transition-colors"
+                            >
+                              <CheckCircle2 size={14} />
+                              {pendingAction === `approve:${ev.id}` ? 'Approving...' : 'Approve & Go Live'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={pendingAction === `delete-evt:${ev.id}`}
+                            onClick={() => deleteSubmittedEvent(ev.id)}
+                            aria-label="Delete event"
+                            title="Delete event"
+                            className="ml-auto w-9 h-9 rounded-full border-2 border-black bg-[#E11D48] hover:bg-[#BE123C] text-white shadow-[2px_2px_0px_#000] cursor-pointer flex items-center justify-center shrink-0 transition-colors"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* 3 CARDS PER ROW - 2 columns on mobile */}
-              <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-6">
-                {clubs.map((club) => (
+              <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-6">
+                {filteredClubs.map((club) => (
                   <div key={club.id} className={`${theme.cardBg} border-2 ${theme.border} rounded-2xl overflow-hidden ${theme.shadow} flex flex-col justify-between`}>
                     <div>
                       {/* Banner / Header */}
@@ -1254,8 +1267,8 @@ export default function SuperAdminPage() {
                         {/* Owner Badge */}
                         <div className={`${theme.subCardBg} border-2 ${theme.border} rounded-xl p-2.5 text-xs`}>
                           <div className={`text-[10px] font-black uppercase ${theme.textMuted}`}>Club Lead & Owner</div>
-                          <div className="font-bold mt-0.5">{club.lead || 'Rohit K. (ECE 3rd Year)'}</div>
-                          <div className={`text-[11px] ${theme.textMuted} font-medium`}>{club.leadEmail || `${club.id}@amity.edu`}</div>
+                          <div className="font-bold mt-0.5 min-w-0 break-words">{club.lead || 'No lead assigned'}</div>
+                          <div className={`text-[11px] ${theme.textMuted} font-medium break-all`}>{club.leadEmail || 'No email assigned'}</div>
                         </div>
 
                         <div className="flex items-center justify-between text-xs font-semibold pt-1">
@@ -1265,14 +1278,14 @@ export default function SuperAdminPage() {
                               ? 'text-emerald-300 bg-emerald-950/60 border-emerald-600' 
                               : 'text-emerald-700 bg-emerald-50 border-emerald-300'
                           }`}>
-                            {club.recruitmentStatus || 'RECRUITING'}
+                            {club.recruitmentStatus || 'Not set'}
                           </span>
                         </div>
                       </div>
                     </div>
 
                     {/* Card Actions */}
-                    <div className={`p-4 border-t-2 ${theme.border} ${theme.subCardBg} flex gap-2`}>
+                    <div className={`p-4 border-t-2 ${theme.border} ${theme.subCardBg} flex flex-wrap gap-2`}>
                       <button 
                         type="button"
                         onClick={() => setSelectedClub(club)}
@@ -1288,6 +1301,97 @@ export default function SuperAdminPage() {
           )}
 
           {/* TAB 4: EVENTS MANAGEMENT */}
+          {activeTab === 'manage-admins' && (
+            <div className="space-y-8">
+              <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-2 ${theme.border} ${theme.cardBg} p-6 rounded-2xl ${theme.shadow}`}>
+                <div>
+                  <h1 className="text-2xl font-black font-arc-display uppercase">Manage Admins</h1>
+                  <p className={`text-sm ${theme.textMuted} font-medium mt-1`}>
+                    View personal contact details and manage access for Club Admins and Dhanda Admins.
+                  </p>
+                </div>
+              </div>
+
+              {/* Section 1: Club Admins */}
+              <div className="space-y-4">
+                <h2 className="text-xl font-black font-arc-display flex items-center gap-2">
+                  <ShieldCheck className="w-5 h-5 text-[#E11D48]" /> Club Admins ({clubAdmins.length})
+                </h2>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {clubAdmins.map((adm) => (
+                    <div key={adm.id} className={`${theme.cardBg} border-2 ${theme.border} rounded-2xl p-5 ${theme.shadow} space-y-3`}>
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <h3 className="font-arc-display text-lg font-black">{adm.name}</h3>
+                          <p className="text-xs font-bold text-[#E11D48]">{adm.club}</p>
+                        </div>
+                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase border border-black ${adm.status === 'Active' ? 'bg-emerald-500 text-white' : 'bg-amber-300 text-black'}`}>
+                          {adm.status}
+                        </span>
+                      </div>
+                      <div className={`grid grid-cols-2 gap-2 text-xs ${theme.subCardBg} border border-black/15 rounded-xl p-3`}>
+                        <div><span className="opacity-60 block text-[10px] uppercase font-black">Phone</span><span className="font-bold">{adm.phone}</span></div>
+                        <div><span className="opacity-60 block text-[10px] uppercase font-black">Email</span><span className="font-bold truncate block">{adm.email}</span></div>
+                        <div><span className="opacity-60 block text-[10px] uppercase font-black">Instagram</span><span className="font-bold">{adm.instagram}</span></div>
+                        <div><span className="opacity-60 block text-[10px] uppercase font-black">Dept & Batch</span><span className="font-bold">{adm.department} · {adm.batch}</span></div>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <a href={`tel:${adm.phone.replace(/[^0-9+]/g, '')}`} className="px-3 py-1.5 rounded-xl border-2 border-black bg-white text-black text-xs font-black">Call</a>
+                        <a href={`https://wa.me/${adm.phone.replace(/[^0-9]/g, '')}`} target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-xl border-2 border-black bg-emerald-600 text-white text-xs font-black">WhatsApp</a>
+                        <button
+                          type="button"
+                          onClick={() => setClubAdmins((prev) => prev.map((a) => a.id === adm.id ? { ...a, status: a.status === 'Active' ? 'Paused' : 'Active' } : a))}
+                          className="ml-auto px-3 py-1.5 rounded-xl border-2 border-black bg-[#E11D48] text-white text-xs font-black cursor-pointer"
+                        >
+                          {adm.status === 'Active' ? 'Pause Access' : 'Activate'}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Section 2: Dhanda Admins */}
+              <div className="space-y-4">
+                <h2 className="text-xl font-black font-arc-display flex items-center gap-2">
+                  <UserCheck className="w-5 h-5 text-[#E11D48]" /> Dhanda Admins ({dhandaAdmins.length})
+                </h2>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {dhandaAdmins.map((adm) => (
+                    <div key={adm.id} className={`${theme.cardBg} border-2 ${theme.border} rounded-2xl p-5 ${theme.shadow} space-y-3`}>
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <h3 className="font-arc-display text-lg font-black">{adm.name}</h3>
+                          <p className="text-xs font-bold text-[#E11D48]">{adm.business} · {adm.category}</p>
+                        </div>
+                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase border border-black ${adm.status === 'Active' ? 'bg-emerald-500 text-white' : 'bg-amber-300 text-black'}`}>
+                          {adm.status}
+                        </span>
+                      </div>
+                      <div className={`grid grid-cols-2 gap-2 text-xs ${theme.subCardBg} border border-black/15 rounded-xl p-3`}>
+                        <div><span className="opacity-60 block text-[10px] uppercase font-black">Phone</span><span className="font-bold">{adm.phone}</span></div>
+                        <div><span className="opacity-60 block text-[10px] uppercase font-black">Email</span><span className="font-bold truncate block">{adm.email}</span></div>
+                        <div><span className="opacity-60 block text-[10px] uppercase font-black">Instagram</span><span className="font-bold">{adm.instagram}</span></div>
+                        <div><span className="opacity-60 block text-[10px] uppercase font-black">Website</span><span className="font-bold truncate block">{adm.website || '—'}</span></div>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <a href={`tel:${adm.phone.replace(/[^0-9+]/g, '')}`} className="px-3 py-1.5 rounded-xl border-2 border-black bg-white text-black text-xs font-black">Call</a>
+                        <a href={`https://wa.me/${adm.phone.replace(/[^0-9]/g, '')}`} target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-xl border-2 border-black bg-emerald-600 text-white text-xs font-black">WhatsApp</a>
+                        <button
+                          type="button"
+                          onClick={() => setDhandaAdmins((prev) => prev.map((a) => a.id === adm.id ? { ...a, status: a.status === 'Active' ? 'Paused' : 'Active' } : a))}
+                          className="ml-auto px-3 py-1.5 rounded-xl border-2 border-black bg-[#E11D48] text-white text-xs font-black cursor-pointer"
+                        >
+                          {adm.status === 'Active' ? 'Approve / Activate' : 'Activate'}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
           {activeTab === 'events' && (
             <div className="space-y-6">
               <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-2 ${theme.border} ${theme.cardBg} p-6 rounded-2xl ${theme.shadow}`}>
@@ -1300,66 +1404,63 @@ export default function SuperAdminPage() {
                 </div>
               </div>
 
-              {/* 3 CARDS PER ROW - 2 columns on mobile */}
-              <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-6">
-                {events.map((ev) => (
-                  <div key={ev.id} className={`${theme.cardBg} border-2 ${theme.border} rounded-2xl overflow-hidden ${theme.shadow} flex flex-col justify-between`}>
-                    <div>
-                      {/* Image Preview */}
-                      <div className="h-32 bg-neutral-900 relative border-b-2 border-black">
-                        {ev.image && (
-                          <img src={ev.image} alt={ev.title} className="w-full h-full object-cover" />
-                        )}
-                        <span className="absolute top-3 left-3 bg-[#E11D48] text-white text-[10px] font-black px-2 py-0.5 rounded border border-black shadow-[2px_2px_0_0_#000]">
-                          {ev.badge || 'EVENT'}
-                        </span>
-                        <span className="absolute top-3 right-3 bg-white text-black text-[10px] font-black px-2 py-0.5 rounded border border-black">
-                          {ev.status}
-                        </span>
-                      </div>
+              {query && filteredEvents.length === 0 && <p className={`text-sm ${theme.textMuted}`}>No events match this search.</p>}
 
-                      <div className="p-4 space-y-3">
-                        <div>
-                          <div className="text-[10px] font-black text-[#E11D48] uppercase">{ev.club}</div>
-                          <h3 className="font-extrabold text-base leading-tight mt-0.5">{ev.title}</h3>
-                        </div>
-
-                        <div className={`text-xs ${theme.textMuted} font-medium flex flex-col gap-1`}>
-                          <div>📅 {ev.date} • {ev.time}</div>
-                          <div className="line-clamp-1">📍 {ev.venue}</div>
-                        </div>
-
-                        <div className={`${theme.subCardBg} border-2 ${theme.border} rounded-xl p-2.5 flex items-center justify-between text-xs`}>
-                          <div>
-                            <div className={`text-[10px] font-black uppercase ${theme.textMuted}`}>Confirmed RSVPs</div>
-                            <div className="text-sm font-black">{ev.attendees || 120} Students</div>
-                          </div>
-                          <span className={`text-[11px] font-bold px-2 py-0.5 rounded border ${darkMode ? 'bg-[#311122] text-rose-200 border-[#E11D48]/40' : 'bg-neutral-200 text-black border-black'}`}>
-                            {ev.deadline || 'Nov 25'}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className={`p-4 border-t-2 ${theme.border} ${theme.subCardBg} flex gap-2`}>
-                      <button 
-                        type="button"
-                        onClick={() => showToast(`Featured status updated for ${ev.title}`)}
-                        className={`flex-1 ${theme.buttonOutline} text-xs font-black py-2 rounded-xl border-2 ${theme.shadowSm}`}
-                      >
-                        Toggle Hero Feature
-                      </button>
-                      <button 
-                        type="button"
-                        onClick={() => showToast(`Exported RSVP list for ${ev.title}`)}
-                        className={`bg-[#E11D48] hover:bg-[#881337] text-white text-xs font-black px-3 py-2 rounded-xl border-2 border-black ${theme.shadowSm}`}
-                      >
-                        Export
-                      </button>
-                    </div>
+              {submittedEvents.length === 0 ? (
+                <div className={`${theme.cardBg} border-2 ${theme.border} rounded-2xl p-8 text-center text-sm ${theme.textMuted}`}>
+                  No club event submissions yet. Events submitted from the Club Leader Portal will appear here for approval.
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-lg font-black font-arc-display uppercase">
+                      Club Submissions ({submittedEvents.length})
+                    </h2>
+                    <span className="text-xs font-bold opacity-70">
+                      Approve pending events to publish them live on the website
+                    </span>
                   </div>
-                ))}
-              </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+                    {submittedEvents.map((ev) => (
+                      <div key={ev.id} className="space-y-3">
+                        <MainEventCard event={ev} />
+                        <div className="flex items-center gap-2.5 max-w-[400px] mx-auto px-1">
+                          {ev.status === 'approved' ? (
+                            <span className="px-3 py-1.5 rounded-xl border-2 border-black bg-emerald-500 text-white text-[11px] font-black uppercase inline-flex items-center gap-1.5">
+                              <CheckCircle2 size={14} /> Live
+                            </span>
+                          ) : (
+                            <span className="px-3 py-1.5 rounded-xl border-2 border-black bg-[#FFF1F2] text-[#E11D48] text-[11px] font-black uppercase inline-flex items-center gap-1.5">
+                              <AlertCircle size={14} className="text-[#E11D48]" /> Pending
+                            </span>
+                          )}
+                          {ev.status !== 'approved' && (
+                            <button
+                              type="button"
+                              disabled={pendingAction === `approve:${ev.id}`}
+                              onClick={() => approveSubmittedEvent(ev.id)}
+                              className="flex-1 py-2 px-3 rounded-xl border-2 border-black bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-black shadow-[2px_2px_0px_#000] cursor-pointer inline-flex items-center justify-center gap-1.5 transition-colors"
+                            >
+                              <CheckCircle2 size={14} />
+                              {pendingAction === `approve:${ev.id}` ? 'Approving...' : 'Approve & Go Live'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={pendingAction === `delete-evt:${ev.id}`}
+                            onClick={() => deleteSubmittedEvent(ev.id)}
+                            aria-label="Delete event"
+                            title="Delete event"
+                            className="ml-auto w-9 h-9 rounded-full border-2 border-black bg-[#E11D48] hover:bg-[#BE123C] text-white shadow-[2px_2px_0px_#000] cursor-pointer flex items-center justify-center shrink-0 transition-colors"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -1381,9 +1482,67 @@ export default function SuperAdminPage() {
                 </button>
               </div>
 
+              {query && filteredNotices.length === 0 && <p className={`text-sm ${theme.textMuted}`}>No notices match this search.</p>}
+
+              {submittedEvents.length === 0 ? (
+                <div className={`${theme.cardBg} border-2 ${theme.border} rounded-2xl p-8 text-center text-sm ${theme.textMuted}`}>
+                  No club event submissions yet. Events submitted from the Club Leader Portal will appear here for approval.
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-lg font-black font-arc-display uppercase">
+                      Club Submissions ({submittedEvents.length})
+                    </h2>
+                    <span className="text-xs font-bold opacity-70">
+                      Approve pending events to publish them live on the website
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+                    {submittedEvents.map((ev) => (
+                      <div key={ev.id} className="space-y-3">
+                        <MainEventCard event={ev} />
+                        <div className="flex items-center gap-2.5 max-w-[400px] mx-auto px-1">
+                          {ev.status === 'approved' ? (
+                            <span className="px-3 py-1.5 rounded-xl border-2 border-black bg-emerald-500 text-white text-[11px] font-black uppercase inline-flex items-center gap-1.5">
+                              <CheckCircle2 size={14} /> Live
+                            </span>
+                          ) : (
+                            <span className="px-3 py-1.5 rounded-xl border-2 border-black bg-[#FFF1F2] text-[#E11D48] text-[11px] font-black uppercase inline-flex items-center gap-1.5">
+                              <AlertCircle size={14} className="text-[#E11D48]" /> Pending
+                            </span>
+                          )}
+                          {ev.status !== 'approved' && (
+                            <button
+                              type="button"
+                              disabled={pendingAction === `approve:${ev.id}`}
+                              onClick={() => approveSubmittedEvent(ev.id)}
+                              className="flex-1 py-2 px-3 rounded-xl border-2 border-black bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-black shadow-[2px_2px_0px_#000] cursor-pointer inline-flex items-center justify-center gap-1.5 transition-colors"
+                            >
+                              <CheckCircle2 size={14} />
+                              {pendingAction === `approve:${ev.id}` ? 'Approving...' : 'Approve & Go Live'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={pendingAction === `delete-evt:${ev.id}`}
+                            onClick={() => deleteSubmittedEvent(ev.id)}
+                            aria-label="Delete event"
+                            title="Delete event"
+                            className="ml-auto w-9 h-9 rounded-full border-2 border-black bg-[#E11D48] hover:bg-[#BE123C] text-white shadow-[2px_2px_0px_#000] cursor-pointer flex items-center justify-center shrink-0 transition-colors"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* 3 CARDS PER ROW - 2 columns on mobile */}
-              <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-6">
-                {notices.map((n) => (
+              <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-6">
+                {filteredNotices.map((n) => (
                   <div key={n.id} className={`${theme.cardBg} border-2 ${theme.border} rounded-2xl p-5 ${theme.shadow} flex flex-col justify-between`}>
                     <div>
                       <div className="flex items-center justify-between gap-2 mb-2">
@@ -1395,7 +1554,7 @@ export default function SuperAdminPage() {
 
                       <h3 className="font-extrabold text-base leading-snug my-2">{n.title}</h3>
                       <p className={`text-xs ${theme.textMuted} font-medium line-clamp-3`}>
-                        {n.excerpt || n.content || 'Important student notification regarding campus activities and schedules.'}
+                        {n.excerpt || n.content || 'No content provided.'}
                       </p>
                     </div>
 
@@ -1403,11 +1562,9 @@ export default function SuperAdminPage() {
                       <span className={`text-[11px] font-bold ${theme.textMuted}`}>{n.category || 'Official Circular'}</span>
                       <button 
                         type="button"
-                        onClick={() => {
-                          setNotices(prev => prev.filter(item => item.id !== n.id));
-                          showToast('Notice removed.');
-                        }}
-                        className="text-xs font-bold text-rose-500 hover:text-rose-400"
+                        onClick={() => deleteRecord('notices', n.id)}
+                        disabled={pendingAction === `delete-notices:${n.id}`}
+                        className="text-xs font-bold text-rose-500 hover:text-rose-400 disabled:opacity-50"
                       >
                         Delete
                       </button>
@@ -1426,7 +1583,7 @@ export default function SuperAdminPage() {
                   <h1 className="text-2xl font-black font-arc-display uppercase">Google Forms Hub</h1>
                   <p className={`text-sm ${theme.textMuted} font-medium mt-1`}>Create, link, and publish Google Forms for club recruitment, auditions, and stall applications.</p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <a
                     href="https://forms.new"
                     target="_blank"
@@ -1447,6 +1604,64 @@ export default function SuperAdminPage() {
                 </div>
               </div>
 
+              {query && formsList.length > 0 && filteredForms.length === 0 && <p className={`text-sm ${theme.textMuted}`}>No forms match this search.</p>}
+
+              {submittedEvents.length === 0 ? (
+                <div className={`${theme.cardBg} border-2 ${theme.border} rounded-2xl p-8 text-center text-sm ${theme.textMuted}`}>
+                  No club event submissions yet. Events submitted from the Club Leader Portal will appear here for approval.
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-lg font-black font-arc-display uppercase">
+                      Club Submissions ({submittedEvents.length})
+                    </h2>
+                    <span className="text-xs font-bold opacity-70">
+                      Approve pending events to publish them live on the website
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+                    {submittedEvents.map((ev) => (
+                      <div key={ev.id} className="space-y-3">
+                        <MainEventCard event={ev} />
+                        <div className="flex items-center gap-2.5 max-w-[400px] mx-auto px-1">
+                          {ev.status === 'approved' ? (
+                            <span className="px-3 py-1.5 rounded-xl border-2 border-black bg-emerald-500 text-white text-[11px] font-black uppercase inline-flex items-center gap-1.5">
+                              <CheckCircle2 size={14} /> Live
+                            </span>
+                          ) : (
+                            <span className="px-3 py-1.5 rounded-xl border-2 border-black bg-[#FFF1F2] text-[#E11D48] text-[11px] font-black uppercase inline-flex items-center gap-1.5">
+                              <AlertCircle size={14} className="text-[#E11D48]" /> Pending
+                            </span>
+                          )}
+                          {ev.status !== 'approved' && (
+                            <button
+                              type="button"
+                              disabled={pendingAction === `approve:${ev.id}`}
+                              onClick={() => approveSubmittedEvent(ev.id)}
+                              className="flex-1 py-2 px-3 rounded-xl border-2 border-black bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-black shadow-[2px_2px_0px_#000] cursor-pointer inline-flex items-center justify-center gap-1.5 transition-colors"
+                            >
+                              <CheckCircle2 size={14} />
+                              {pendingAction === `approve:${ev.id}` ? 'Approving...' : 'Approve & Go Live'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={pendingAction === `delete-evt:${ev.id}`}
+                            onClick={() => deleteSubmittedEvent(ev.id)}
+                            aria-label="Delete event"
+                            title="Delete event"
+                            className="ml-auto w-9 h-9 rounded-full border-2 border-black bg-[#E11D48] hover:bg-[#BE123C] text-white shadow-[2px_2px_0px_#000] cursor-pointer flex items-center justify-center shrink-0 transition-colors"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* 3 CARDS PER ROW - 2 columns on mobile */}
               {formsList.length === 0 ? (
                 <div className={`border-2 border-dashed ${theme.itemBorder} rounded-2xl p-12 text-center`}>
@@ -1464,8 +1679,8 @@ export default function SuperAdminPage() {
                   </button>
                 </div>
               ) : (
-                <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-6">
-                  {formsList.map((form) => (
+                <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-6">
+                  {filteredForms.map((form) => (
                     <div key={form.id} className={`${theme.cardBg} border-2 ${theme.border} rounded-2xl p-5 ${theme.shadow} flex flex-col justify-between`}>
                       <div>
                         {/* Header with Category & Status */}
@@ -1499,12 +1714,9 @@ export default function SuperAdminPage() {
                         </a>
                         <button
                           type="button"
-                          onClick={async () => {
-                            await fetch(`/api/v1/forms/${form.id}`, { method: 'DELETE' });
-                            setFormsList(prev => prev.filter(f => f.id !== form.id));
-                            showToast('Form removed.');
-                          }}
-                          className="text-xs font-bold text-rose-500 hover:text-rose-400 px-2 py-1"
+                          onClick={() => deleteRecord('forms', form.id)}
+                          disabled={pendingAction === `delete-forms:${form.id}`}
+                          className="text-xs font-bold text-rose-500 hover:text-rose-400 px-2 py-1 disabled:opacity-50"
                         >
                           Delete
                         </button>
@@ -1530,7 +1742,7 @@ export default function SuperAdminPage() {
                     : darkMode ? 'border-amber-600 bg-amber-950/60 text-amber-300' : 'border-amber-500 bg-amber-50 text-amber-900'
                 } font-black text-xs px-3 py-1.5 rounded-xl flex items-center gap-2`}>
                   <span className={`w-2 h-2 rounded-full ${isRazorpayConfigured ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`}></span>
-                  {isRazorpayConfigured ? 'Razorpay API: Connected' : 'Razorpay: Keys Required'}
+                  {isRazorpayConfigured ? 'Razorpay Keys: Configured' : 'Razorpay: Keys Required'}
                 </div>
               </div>
 
@@ -1540,28 +1752,21 @@ export default function SuperAdminPage() {
                   <span className="font-extrabold text-sm font-arc-display">Live Payment Transactions</span>
                   <button 
                     type="button"
-                    onClick={async () => {
-                      showToast('Syncing latest Razorpay transactions...');
-                      try {
-                        const res = await fetch('/api/v1/payments/orders');
-                        const data = await res.json();
-                        if (data.success) {
-                          setOrders(data.orders || []);
-                          setIsRazorpayConfigured(!!data.configured);
-                        }
-                      } catch (e) {}
-                    }}
-                    className={`text-xs font-bold flex items-center gap-1.5 border-2 ${theme.border} ${theme.cardBg} px-2.5 py-1 rounded-lg ${theme.shadowSm}`}
+                    onClick={syncOrders}
+                    disabled={isSyncingOrders}
+                    className={`text-xs font-bold flex items-center gap-1.5 border-2 ${theme.border} ${theme.cardBg} px-2.5 py-1 rounded-lg ${theme.shadowSm} disabled:opacity-50`}
                   >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Sync</span>
+                    <RefreshCw className={`w-3.5 h-3.5 ${isSyncingOrders ? 'animate-spin' : ''}`} />
+                    <span>{isSyncingOrders ? 'Syncing...' : 'Sync'}</span>
                   </button>
                 </div>
 
-                {orders.length === 0 ? (
+                {query && filteredOrders.length === 0 ? (
+                  <div className="p-12 text-center text-sm text-neutral-500">No Razorpay orders match this search.</div>
+                ) : orders.length === 0 ? (
                   <div className="p-12 text-center space-y-3">
                     <CreditCard className="w-12 h-12 text-neutral-400 mx-auto" />
-                    <h3 className="font-black text-base">No Mock Transactions Active</h3>
+                    <h3 className="font-black text-base">No Razorpay Orders</h3>
                     <p className={`text-xs ${theme.textMuted} max-w-md mx-auto`}>
                       {isRazorpayConfigured 
                         ? 'No student payments or ticket registrations captured yet on your live Razorpay account.'
@@ -1579,11 +1784,11 @@ export default function SuperAdminPage() {
                   </div>
                 ) : (
                   <div className={`divide-y-2 ${theme.divideColor}`}>
-                    {orders.map((o) => (
+                    {filteredOrders.map((o) => (
                       <div key={o.id} className={`p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:${darkMode ? 'bg-white/5' : 'bg-neutral-50'} transition-colors`}>
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-black text-sm">₹{o.amount}</span>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-black text-sm">{o.amount}</span>
                             <span className={`text-[10px] font-black px-2 py-0.5 rounded border ${
                               o.status === 'captured' 
                                 ? darkMode ? 'bg-emerald-950/80 text-emerald-300 border-emerald-500' : 'bg-emerald-100 text-emerald-800 border-black'
@@ -1591,23 +1796,28 @@ export default function SuperAdminPage() {
                             }`}>
                               {o.status.toUpperCase()}
                             </span>
-                            <span className="text-xs text-neutral-500 font-mono">{o.orderId}</span>
+                            <span className="text-xs text-neutral-500 font-mono break-all">{o.orderId}</span>
                           </div>
                           <div className="font-bold text-xs mt-1">{o.title}</div>
-                          <div className={`text-[11px] ${theme.textMuted} font-medium`}>Paid by {o.user} ({o.email}) • {o.method} • {o.date}</div>
+                          <div className={`text-[11px] ${theme.textMuted} font-medium break-words`}>
+                            {o.status === 'captured' || o.status === 'partially_refunded' || o.status === 'refunded'
+                              ? `Paid by ${o.user} (${o.email})`
+                              : 'Payment not captured'} • {o.method} • {o.date}
+                          </div>
                         </div>
 
                         <div className="flex items-center gap-2">
-                          {o.status === 'captured' ? (
+                          {['captured', 'partially_refunded'].includes(o.status) ? (
                             <button 
                               type="button"
-                              onClick={() => handleRefundOrder(o.orderId)}
-                              className={`text-xs font-bold text-rose-500 ${darkMode ? 'bg-rose-950/50 border-rose-500/40' : 'bg-rose-50 border-black'} border-2 px-3 py-1.5 rounded-xl ${theme.shadowSm}`}
+                              disabled={pendingAction === `refund:${o.orderId}`}
+                              onClick={() => handleRefundOrder(o)}
+                              className={`text-xs font-bold text-rose-500 ${darkMode ? 'bg-rose-950/50 border-rose-500/40' : 'bg-rose-50 border-black'} border-2 px-3 py-1.5 rounded-xl ${theme.shadowSm} disabled:opacity-50`}
                             >
-                              Process Refund
+                              {pendingAction === `refund:${o.orderId}` ? 'Processing...' : o.status === 'partially_refunded' ? 'Refund Remaining' : 'Process Refund'}
                             </button>
                           ) : (
-                            <span className={`text-xs font-bold ${theme.textMuted} italic`}>Refunded</span>
+                            <span className={`text-xs font-bold ${theme.textMuted}`}>{o.status.replaceAll('_', ' ')}</span>
                           )}
                         </div>
                       </div>
@@ -1633,10 +1843,10 @@ export default function SuperAdminPage() {
                     </span>
                   </div>
                   <h1 className="text-2xl sm:text-3xl font-black font-arc-display uppercase tracking-tight mt-1">
-                    API Keys & Secret Vault
+                    API Keys & Encrypted Notes
                   </h1>
                   <p className={`text-sm ${theme.textMuted} font-medium mt-1`}>
-                    Secure local repository for secret keys, credentials, webhook tokens, and environment notes.
+                    Superadmin-only encrypted notes for service credentials. Values are encrypted at rest and revealed only on request.
                   </p>
                 </div>
                 <div>
@@ -1655,9 +1865,11 @@ export default function SuperAdminPage() {
               <div className={`p-4 rounded-xl border-2 ${darkMode ? 'bg-amber-950/30 border-amber-500/40 text-amber-200' : 'bg-amber-50 border-amber-300 text-amber-950'} flex items-start gap-3 text-xs`}>
                 <Lock className="w-5 h-5 shrink-0 text-amber-600 mt-0.5" />
                 <div>
-                  <span className="font-bold">Confidential Storage:</span> Values stored here are saved to your local database vault and can be copied in one click without exposing them on public screens.
+                  <span className="font-bold">Encrypted Storage:</span> Secret values are encrypted with AES-GCM. List responses contain only hints; revealing or copying requires a superadmin session.
                 </div>
               </div>
+
+              {query && apiKeysList.length > 0 && filteredKeys.length === 0 && <p className={`text-sm ${theme.textMuted}`}>No stored secrets match this search.</p>}
 
               {/* Keys Cards Grid */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1676,7 +1888,7 @@ export default function SuperAdminPage() {
                     </button>
                   </div>
                 ) : (
-                  apiKeysList.map((item) => {
+                  filteredKeys.map((item) => {
                     const isRevealed = !!revealedKeys[item.id];
                     return (
                       <div 
@@ -1702,7 +1914,8 @@ export default function SuperAdminPage() {
                           <button
                             type="button"
                             onClick={() => handleDeleteApiKey(item.id)}
-                            className="p-1.5 text-neutral-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg transition-colors border border-transparent hover:border-red-300"
+                            disabled={pendingAction === `delete-key:${item.id}`}
+                            className="p-1.5 text-neutral-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg transition-colors border border-transparent hover:border-red-300 disabled:opacity-50"
                             title="Delete Key Note"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -1712,21 +1925,22 @@ export default function SuperAdminPage() {
                         {/* Secret Key Mask / Unmask Box */}
                         <div className={`p-3 rounded-xl border-2 ${theme.border} ${darkMode ? 'bg-neutral-900' : 'bg-white'} flex items-center justify-between gap-2`}>
                           <div className="font-mono text-xs overflow-x-auto whitespace-nowrap scrollbar-none select-all text-neutral-800 dark:text-neutral-200">
-                            {isRevealed ? item.key_value : '••••••••••••••••••••••••••••••••••••••••'}
+                            {isRevealed ? revealedKeys[item.id] : (item.hint || '••••••••')}
                           </div>
 
                           <div className="flex items-center gap-1 shrink-0">
                             <button
                               type="button"
-                              onClick={() => setRevealedKeys(prev => ({ ...prev, [item.id]: !prev[item.id] }))}
-                              className={`p-1.5 rounded-lg border ${theme.border} ${theme.cardBg} hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors`}
+                              onClick={() => toggleRevealedKey(item.id)}
+                              disabled={pendingAction === `reveal-key:${item.id}`}
+                              className={`p-1.5 rounded-lg border ${theme.border} ${theme.cardBg} hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors disabled:opacity-50`}
                               title={isRevealed ? "Hide Secret" : "Reveal Secret"}
                             >
                               {isRevealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                             </button>
                             <button
                               type="button"
-                              onClick={() => copyToClipboard(item.key_value, item.label)}
+                              onClick={() => copyToClipboard(item)}
                               className="p-1.5 rounded-lg border-2 border-black bg-[#E11D48] text-white hover:bg-[#881337] transition-colors shadow-[1px_1px_0_0_#000]"
                               title="Copy to clipboard"
                             >
@@ -1746,94 +1960,67 @@ export default function SuperAdminPage() {
           {activeTab === 'profile' && (
             <div className="space-y-6">
               <div className={`border-2 ${theme.border} ${theme.cardBg} p-6 rounded-2xl ${theme.shadow}`}>
-                <h1 className="text-2xl font-black font-arc-display uppercase">SuperAdmin Credentials & Audit History</h1>
-                <p className={`text-sm ${theme.textMuted} font-medium mt-1`}>Active administrative credentials, system sessions, and platform mutation history.</p>
+                <h1 className="text-2xl font-black font-arc-display uppercase">SuperAdmin Access & Audit History</h1>
+                <p className={`text-sm ${theme.textMuted} font-medium mt-1`}>Current session, checked service status, and persisted administrative mutations.</p>
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                
-                {/* Credentials & System Access Details */}
                 <div className={`${theme.cardBg} border-2 ${theme.border} rounded-2xl p-6 ${theme.shadow} space-y-4`}>
-                  <div className="flex items-center justify-between pb-3 border-b-2 border-black/10 dark:border-white/10">
-                    <h2 className="text-base font-black font-arc-display flex items-center gap-2">
-                      <KeyRound className="w-5 h-5 text-[#E11D48]" />
-                      Active Root Credentials
-                    </h2>
-                    <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-black">
-                      Verified
-                    </span>
-                  </div>
-
+                  <h2 className="text-base font-black font-arc-display flex items-center gap-2 pb-3 border-b-2 border-black/10 dark:border-white/10">
+                    <KeyRound className="w-5 h-5 text-[#E11D48]" /> Current Access
+                  </h2>
                   <div className="space-y-3 text-xs">
                     <div className={`${theme.subCardBg} border-2 ${theme.border} rounded-xl p-3.5 space-y-1`}>
-                      <div className="flex items-center justify-between">
-                        <span className={`${theme.textMuted} font-bold text-[10px] uppercase`}>Admin Token Type</span>
-                        <span className="font-mono text-[10px] font-black text-[#E11D48]">BEARER AUTH</span>
-                      </div>
-                      <div className="font-mono text-xs font-bold truncate">X-Admin-Token (Header Protected)</div>
+                      <span className={`${theme.textMuted} font-bold text-[10px] uppercase`}>Signed-in account</span>
+                      <div className="font-bold break-all">{sessionUser.name}</div>
+                      <div className={`${theme.textMuted} break-all`}>{sessionUser.email}</div>
                     </div>
-
                     <div className={`${theme.subCardBg} border-2 ${theme.border} rounded-xl p-3.5 space-y-1`}>
-                      <div className="flex items-center justify-between">
-                        <span className={`${theme.textMuted} font-bold text-[10px] uppercase`}>Supabase Connection</span>
-                        <span className="font-mono text-[10px] font-black text-emerald-600">ONLINE</span>
-                      </div>
-                      <div className="font-mono text-xs truncate">https://oskyamsmguqdfuunipox.supabase.co</div>
+                      <span className={`${theme.textMuted} font-bold text-[10px] uppercase`}>Session protection</span>
+                      <div className="font-bold">Signed HttpOnly cookie</div>
+                      <div className={`${theme.textMuted}`}>Role: {sessionUser.role}</div>
                     </div>
-
                     <div className={`${theme.subCardBg} border-2 ${theme.border} rounded-xl p-3.5 space-y-1`}>
-                      <div className="flex items-center justify-between">
-                        <span className={`${theme.textMuted} font-bold text-[10px] uppercase`}>Database Access</span>
-                        <span className="text-[10px] font-bold">afterclass.db (SQLite)</span>
-                      </div>
-                      <div className="font-mono text-xs text-neutral-600 dark:text-neutral-400">Read / Write / Drop Table Scope</div>
+                      <span className={`${theme.textMuted} font-bold text-[10px] uppercase`}>Supabase</span>
+                      <div className="font-bold">{adminStatus?.supabase?.reachable ? 'Reachable' : adminStatus?.supabase?.configured ? 'Configured, unreachable' : 'Not configured'}</div>
+                      <div className={`${theme.textMuted} break-all`}>{adminStatus?.supabase?.error || settings.supabaseUrl || 'No endpoint configured'}</div>
                     </div>
-
                     <div className={`${theme.subCardBg} border-2 ${theme.border} rounded-xl p-3.5 space-y-1`}>
-                      <div className="flex items-center justify-between">
-                        <span className={`${theme.textMuted} font-bold text-[10px] uppercase`}>Meta API Sync Status</span>
-                        <span className="text-[10px] font-bold text-amber-600">APP ID #293851511</span>
-                      </div>
-                      <div className="font-mono text-xs truncate">@after.amity (Instagram & Threads)</div>
+                      <span className={`${theme.textMuted} font-bold text-[10px] uppercase`}>Local persistence</span>
+                      <div className="font-bold">SQLite application records</div>
+                      <div className={`${theme.textMuted}`}>Notices, forms, secrets, events, and audit logs</div>
                     </div>
                   </div>
                 </div>
 
-                {/* Audit & Operation History Log */}
                 <div className={`lg:col-span-2 ${theme.cardBg} border-2 ${theme.border} rounded-2xl p-6 ${theme.shadow}`}>
-                  <div className="flex items-center justify-between mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                     <h3 className="text-base font-black font-arc-display flex items-center gap-2">
-                      <Clock className="w-5 h-5 text-[#E11D48]" />
-                      SuperAdmin Action & Mutation History
+                      <Clock className="w-5 h-5 text-[#E11D48]" /> Persisted Mutation History
                     </h3>
-                    <span className={`text-xs ${theme.textMuted} font-bold`}>Latest 6 recorded operations</span>
+                    <button type="button" onClick={refreshAudit} className={`text-xs font-bold border-2 ${theme.border} rounded-lg px-2.5 py-1 ${theme.subCardBg}`}>Refresh</button>
                   </div>
-
-                  <div className="space-y-2.5 text-xs">
-                    {[
-                      { action: 'Configured & Verified Supabase Database REST API', category: 'Database', time: 'Just now', badge: 'SUCCESS' },
-                      { action: 'Added API Keys & Notes Vault to Left Sidebar', category: 'Security', time: '5 minutes ago', badge: 'SYSTEM' },
-                      { action: 'Synced Meta verified credentials for @after.amity', category: 'Social Hub', time: '40 minutes ago', badge: 'CONFIG' },
-                      { action: 'Updated Left Sidebar to Fixed Docked Layout', category: 'UI Theme', time: '1 hour ago', badge: 'LAYOUT' },
-                      { action: 'Connected Live Campus Notices broadcast API to /notices', category: 'Broadcast', time: '2 hours ago', badge: 'LIVE' },
-                      { action: 'Synchronized Razorpay 2.0 transaction ledger', category: 'Payments', time: '3 hours ago', badge: 'SETTLED' }
-                    ].map((log, idx) => (
-                      <div key={idx} className={`border-2 ${theme.border} ${theme.subCardBg} p-3 rounded-xl flex items-center justify-between gap-3`}>
-                        <div className="min-w-0">
-                          <div className="font-bold truncate text-neutral-900 dark:text-neutral-100">{log.action}</div>
-                          <div className="flex items-center gap-2 mt-0.5">
-                            <span className="text-[10px] font-black uppercase text-[#E11D48]">{log.category}</span>
-                            <span className={`text-[10px] ${theme.textMuted}`}>• {log.time}</span>
+                  {auditLogs.length === 0 ? (
+                    <div className={`border-2 border-dashed ${theme.border} rounded-xl p-8 text-center text-sm ${theme.textMuted}`}>
+                      No successful admin mutations have been recorded yet.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5 text-xs">
+                      {auditLogs.map((log) => (
+                        <div key={log.id} className={`border-2 ${theme.border} ${theme.subCardBg} p-3 rounded-xl flex items-center justify-between gap-3`}>
+                          <div className="min-w-0">
+                            <div className="font-bold break-words text-neutral-900 dark:text-neutral-100">{log.action}</div>
+                            <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                              <span className="text-[10px] font-black uppercase text-[#E11D48]">{log.category}</span>
+                              <span className={`text-[10px] ${theme.textMuted}`}>• {new Date(`${log.created_at}Z`).toLocaleString()}</span>
+                            </div>
                           </div>
+                          <span className="text-[10px] font-black px-2 py-0.5 rounded border border-black bg-white text-black dark:bg-neutral-800 dark:text-neutral-200 shrink-0">RECORDED</span>
                         </div>
-                        <span className="text-[10px] font-black px-2 py-0.5 rounded border border-black bg-white text-black dark:bg-neutral-800 dark:text-neutral-200 shrink-0">
-                          {log.badge}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
-
               </div>
             </div>
           )}
@@ -1842,11 +2029,11 @@ export default function SuperAdminPage() {
           {activeTab === 'settings' && (
             <div className="space-y-6">
               {/* Header Card */}
-              <div className={`border-2 ${theme.border} ${theme.cardBg} p-6 rounded-2xl ${theme.shadow} flex flex-col md:flex-row md:items-center justify-between gap-4`}>
+              <div className={`border-2 ${theme.border} ${theme.cardBg} p-4 sm:p-6 rounded-2xl ${theme.shadow} flex flex-col xl:flex-row xl:items-center justify-between gap-4`}>
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="bg-[#E11D48] text-white text-[11px] font-black px-2.5 py-0.5 rounded-md uppercase tracking-wider">System Control</span>
-                    <span className="text-xs font-bold text-neutral-500">• Production Environment</span>
+                    <span className="text-xs font-bold text-neutral-500">• {adminStatus?.environment || 'Unknown'} Environment</span>
                   </div>
                   <h1 className="text-2xl font-black font-arc-display uppercase mt-1">System & Switchboard Settings</h1>
                   <p className={`text-xs ${theme.textMuted} font-medium mt-0.5`}>
@@ -1854,32 +2041,10 @@ export default function SuperAdminPage() {
                   </p>
                 </div>
                 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
                   <button 
                     type="button"
-                    onClick={() => {
-                      fetch('/api/v1/settings')
-                        .then(r => r.json())
-                        .then(res => {
-                          if (res.success && res.data) {
-                            setSettings({
-                              razorpayKeyId: res.data.razorpay_key_id || '',
-                              razorpayKeySecret: res.data.razorpay_key_secret || '',
-                              razorpayWebhookSecret: res.data.razorpay_webhook_secret || '',
-                              cloudinaryCloud: res.data.cloudinary_cloud_name || '',
-                              cloudinaryApiKey: res.data.cloudinary_api_key || '',
-                              cloudinaryApiSecret: res.data.cloudinary_api_secret || '',
-                              supabaseUrl: res.data.supabase_url || '',
-                              supabasePublishableKey: res.data.supabase_publishable_key || '',
-                              groqApiKey: res.data.groq_api_key || '',
-                              activeCampus: res.data.active_campus || 'auk',
-                              maintenanceMode: !!res.data.maintenance_mode,
-                              metaAppId: res.data.meta_app_id || '29385151124414706'
-                            });
-                            showToast('Settings reloaded from .env');
-                          }
-                        });
-                    }}
+                    onClick={reloadSettings}
                     className={`px-3 py-2.5 rounded-xl border-2 ${theme.border} font-black text-xs ${theme.cardBg} ${theme.shadowSm} hover:bg-neutral-100 dark:hover:bg-neutral-800 flex items-center gap-1.5`}
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
@@ -1899,41 +2064,41 @@ export default function SuperAdminPage() {
               </div>
 
               {/* Quick Status / Environment Cards */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className={`p-4 rounded-xl border-2 ${theme.border} ${theme.cardBg} ${theme.shadowSm}`}>
                   <div className="flex items-center justify-between">
                     <span className={`text-[10px] font-black uppercase ${theme.textMuted}`}>Razorpay</span>
-                    <span className={`w-2.5 h-2.5 rounded-full ${settings.razorpayKeyId ? 'bg-emerald-500' : 'bg-amber-400'}`} />
+                    <span className={`w-2.5 h-2.5 rounded-full ${settingsConfigured.razorpay_key_secret_configured ? 'bg-emerald-500' : 'bg-amber-400'}`} />
                   </div>
-                  <div className="text-sm font-black mt-1">{settings.razorpayKeyId ? 'Active Key' : 'Pending Key'}</div>
-                  <div className={`text-[10px] ${theme.textMuted} mt-0.5 font-mono truncate`}>{settings.razorpayKeyId ? settings.razorpayKeyId.slice(0, 10) + '...' : 'Not connected'}</div>
+                  <div className="text-sm font-black mt-1">{settingsConfigured.razorpay_key_secret_configured ? 'Credentials Saved' : 'Pending Credentials'}</div>
+                  <div className={`text-[10px] ${theme.textMuted} mt-0.5 font-mono truncate`}>{settings.razorpayKeyId || 'Not connected'}</div>
                 </div>
 
                 <div className={`p-4 rounded-xl border-2 ${theme.border} ${theme.cardBg} ${theme.shadowSm}`}>
                   <div className="flex items-center justify-between">
                     <span className={`text-[10px] font-black uppercase ${theme.textMuted}`}>Supabase DB</span>
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+                    <span className={`w-2.5 h-2.5 rounded-full ${adminStatus?.supabase?.reachable ? 'bg-emerald-500' : 'bg-amber-400'}`} />
                   </div>
-                  <div className="text-sm font-black mt-1">Connected</div>
-                  <div className={`text-[10px] ${theme.textMuted} mt-0.5 truncate`}>oskyamsmguqdf...</div>
+                  <div className="text-sm font-black mt-1">{adminStatus?.supabase?.reachable ? 'Reachable' : adminStatus?.supabase?.configured ? 'Unreachable' : 'Not Configured'}</div>
+                  <div className={`text-[10px] ${theme.textMuted} mt-0.5 truncate`}>{settings.supabaseUrl || 'No endpoint configured'}</div>
                 </div>
 
                 <div className={`p-4 rounded-xl border-2 ${theme.border} ${theme.cardBg} ${theme.shadowSm}`}>
                   <div className="flex items-center justify-between">
                     <span className={`text-[10px] font-black uppercase ${theme.textMuted}`}>Groq AI Engine</span>
-                    <span className={`w-2.5 h-2.5 rounded-full ${settings.groqApiKey ? 'bg-emerald-500' : 'bg-amber-400'}`} />
+                    <span className={`w-2.5 h-2.5 rounded-full ${adminStatus?.groqConfigured ? 'bg-emerald-500' : 'bg-amber-400'}`} />
                   </div>
-                  <div className="text-sm font-black mt-1">{settings.groqApiKey ? 'qwen/qwen3.8-27b' : 'Missing Key'}</div>
+                  <div className="text-sm font-black mt-1 break-all">{adminStatus?.groqConfigured ? 'qwen/qwen3.8-27b' : 'Missing Key'}</div>
                   <div className={`text-[10px] ${theme.textMuted} mt-0.5`}>Notice reformatting</div>
                 </div>
 
                 <div className={`p-4 rounded-xl border-2 ${theme.border} ${theme.cardBg} ${theme.shadowSm}`}>
                   <div className="flex items-center justify-between">
                     <span className={`text-[10px] font-black uppercase ${theme.textMuted}`}>Meta Graph API</span>
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+                    <span className={`w-2.5 h-2.5 rounded-full ${adminStatus?.socials?.instagram?.configured || adminStatus?.socials?.threads?.configured ? 'bg-emerald-500' : 'bg-amber-400'}`} />
                   </div>
-                  <div className="text-sm font-black mt-1">App #29385151</div>
-                  <div className={`text-[10px] ${theme.textMuted} mt-0.5`}>Instagram velocity</div>
+                  <div className="text-sm font-black mt-1">{adminStatus?.socials?.instagram?.configured || adminStatus?.socials?.threads?.configured ? 'Credentials Saved' : 'Not Configured'}</div>
+                  <div className={`text-[10px] ${theme.textMuted} mt-0.5`}>Managed in server environment</div>
                 </div>
               </div>
 
@@ -1943,8 +2108,7 @@ export default function SuperAdminPage() {
                   { id: 'all', label: 'All Settings' },
                   { id: 'payments', label: 'Razorpay 2.0' },
                   { id: 'cloud', label: 'Storage & Supabase' },
-                  { id: 'ai', label: 'Groq AI & Meta' },
-                  { id: 'campus', label: 'Campus Multi-Tenancy' }
+                  { id: 'ai', label: 'Groq AI & Social' }
                 ].map(sec => (
                   <button
                     key={sec.id}
@@ -1967,9 +2131,9 @@ export default function SuperAdminPage() {
                 {/* SECTION 1: Razorpay 2.0 Config */}
                 {(activeSettingsSection === 'all' || activeSettingsSection === 'payments') && (
                   <div className={`space-y-4 pb-6 ${activeSettingsSection === 'all' ? `border-b-2 ${theme.itemBorder}` : ''}`}>
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <div className="p-2 bg-[#E11D48]/10 text-[#E11D48] rounded-xl border border-[#E11D48]/30">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <div className="p-2 shrink-0 bg-[#E11D48]/10 text-[#E11D48] rounded-xl border border-[#E11D48]/30">
                           <CreditCard className="w-5 h-5" />
                         </div>
                         <div>
@@ -1977,8 +2141,8 @@ export default function SuperAdminPage() {
                           <p className={`text-xs ${theme.textMuted}`}>Used for campus fest stall payments, merchandise sales, and ticket checkout.</p>
                         </div>
                       </div>
-                      <span className={`text-[10px] font-black uppercase px-2.5 py-1 rounded-md border ${settings.razorpayKeyId ? 'bg-emerald-50 text-emerald-800 border-emerald-400 dark:bg-emerald-950/40 dark:text-emerald-300' : 'bg-amber-50 text-amber-800 border-amber-400'}`}>
-                        {settings.razorpayKeyId ? 'LIVE GATEWAY ACTIVE' : 'TEST / SIMULATION MODE'}
+                      <span className={`self-start sm:self-auto shrink-0 text-[10px] font-black uppercase px-2.5 py-1 rounded-md border ${settingsConfigured.razorpay_key_secret_configured ? 'bg-emerald-50 text-emerald-800 border-emerald-400 dark:bg-emerald-950/40 dark:text-emerald-300' : 'bg-amber-50 text-amber-800 border-amber-400'}`}>
+                        {settingsConfigured.razorpay_key_secret_configured ? 'CREDENTIALS SAVED' : 'CREDENTIALS REQUIRED'}
                       </span>
                     </div>
 
@@ -2045,11 +2209,11 @@ export default function SuperAdminPage() {
                         <div className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider">FastAPI Webhook Listener Endpoint</div>
                         <div className="flex items-center justify-between mt-1 gap-2">
                           <code className="text-xs font-mono font-bold text-[#E11D48] truncate">
-                            http://127.0.0.1:8100/api/v1/payments/webhook
+                            /api/v1/payments/webhook
                           </code>
                           <button
                             type="button"
-                            onClick={() => copyToClipboard('http://127.0.0.1:8100/api/v1/payments/webhook', 'Webhook Endpoint')}
+                            onClick={() => copyText(`${window.location.origin}/api/v1/payments/webhook`, 'Webhook Endpoint')}
                             className="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 shrink-0"
                             title="Copy webhook URL"
                           >
@@ -2161,7 +2325,7 @@ export default function SuperAdminPage() {
                       </div>
                       <div>
                         <h3 className="text-base font-black font-arc-display">Groq AI Engine & Meta Graph API</h3>
-                        <p className={`text-xs ${theme.textMuted}`}>Automated campus notice parsing (`qwen/qwen3.8-27b`) and live Instagram statistics.</p>
+                        <p className={`text-xs ${theme.textMuted}`}>Automated campus notice parsing (`qwen/qwen3.8-27b`). Social provider credentials are managed in the server environment.</p>
                       </div>
                     </div>
 
@@ -2187,72 +2351,16 @@ export default function SuperAdminPage() {
                         />
                       </div>
 
-                      <div>
-                        <label className={`block text-xs font-black uppercase ${theme.textMuted} mb-1`}>Meta Graph App ID</label>
-                        <input 
-                          type="text" 
-                          placeholder="29385151124414706"
-                          value={settings.metaAppId}
-                          onChange={(e) => setSettings({ ...settings, metaAppId: e.target.value })}
-                          className={`w-full text-xs font-mono border-2 ${theme.border} rounded-xl p-3 ${theme.inputBg} focus:outline-none focus:ring-2 focus:ring-[#E11D48]`}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* SECTION 4: Campus Multi-Tenancy & Maintenance Switchboard */}
-                {(activeSettingsSection === 'all' || activeSettingsSection === 'campus') && (
-                  <div className="space-y-6">
-                    <div className="flex items-center gap-2">
-                      <div className="p-2 bg-amber-500/10 text-amber-500 rounded-xl border border-amber-500/30">
-                        <Layers className="w-5 h-5" />
-                      </div>
-                      <div>
-                        <h3 className="text-base font-black font-arc-display">Campus Domain Switchboard & Tenant Modes</h3>
-                        <p className={`text-xs ${theme.textMuted}`}>Switch tenant subdomains and configure system maintenance lockouts.</p>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {/* Active Campus Domain */}
-                      <div className={`p-4 rounded-xl border-2 ${theme.itemBorder} ${theme.subCardBg} flex flex-col justify-between`}>
-                        <div>
-                          <div className="font-extrabold text-xs uppercase tracking-wider text-neutral-400">Target Tenant Subdomain</div>
-                          <div className="font-bold text-sm mt-1">Select the active campus routing scope:</div>
+                      <div className={`rounded-xl border-2 ${theme.itemBorder} ${theme.subCardBg} p-3 text-xs`}>
+                        <div className={`font-black uppercase ${theme.textMuted} mb-1`}>Social provider credentials</div>
+                        <div className="flex flex-wrap gap-2">
+                          {['instagram', 'threads', 'twitter', 'linkedin', 'reddit'].map(platform => (
+                            <span key={platform} className={`rounded border px-2 py-1 font-bold ${adminStatus?.socials?.[platform]?.configured ? 'border-emerald-500 text-emerald-700 dark:text-emerald-300' : 'border-amber-500 text-amber-700 dark:text-amber-300'}`}>
+                              {platform}: {adminStatus?.socials?.[platform]?.configured ? 'saved' : 'missing'}
+                            </span>
+                          ))}
                         </div>
-                        <select 
-                          value={settings.activeCampus}
-                          onChange={(e) => setSettings({ ...settings, activeCampus: e.target.value })}
-                          className={`mt-3 text-xs font-extrabold border-2 ${theme.border} rounded-xl px-3 py-2.5 ${theme.inputBg} focus:outline-none ${theme.shadowSm}`}
-                        >
-                          <option value="auk">Amity University Kolkata (auk.afterclass.in)</option>
-                          <option value="delhi">Amity University Noida/Delhi (delhi.afterclass.in)</option>
-                          <option value="all">Universal Multi-Campus Hub (afterclass.in)</option>
-                        </select>
-                      </div>
-
-                      {/* Maintenance Toggle */}
-                      <div className={`p-4 rounded-xl border-2 ${theme.itemBorder} ${theme.subCardBg} flex flex-col justify-between`}>
-                        <div>
-                          <div className="font-extrabold text-xs uppercase tracking-wider text-neutral-400">Emergency Lockdown</div>
-                          <div className="font-bold text-sm mt-1">Campus Maintenance Mode:</div>
-                          <p className={`text-[11px] ${theme.textMuted} mt-0.5`}>When enabled, non-superadmin visitors see a branded Under Construction banner.</p>
-                        </div>
-                        <div className="flex items-center justify-between mt-3 pt-2 border-t border-black/10 dark:border-white/10">
-                          <span className={`text-xs font-black uppercase ${settings.maintenanceMode ? 'text-[#E11D48]' : 'text-emerald-500'}`}>
-                            {settings.maintenanceMode ? 'Maintenance Mode Active' : 'Normal Campus Operations'}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setSettings(s => ({ ...s, maintenanceMode: !s.maintenanceMode }))}
-                            className={`px-3 py-1.5 rounded-lg border-2 border-black font-black text-xs shadow-[2px_2px_0_0_#000] transition-colors ${
-                              settings.maintenanceMode ? 'bg-[#E11D48] text-white' : 'bg-white text-black'
-                            }`}
-                          >
-                            {settings.maintenanceMode ? 'Deactivate' : 'Enable Lockdown'}
-                          </button>
-                        </div>
+                        <p className={`${theme.textMuted} mt-2`}>Configure access tokens in backend .env. An app ID alone cannot publish or sync posts.</p>
                       </div>
                     </div>
                   </div>
@@ -2262,7 +2370,7 @@ export default function SuperAdminPage() {
                 <div className={`pt-4 border-t-2 ${theme.itemBorder} flex flex-col sm:flex-row items-center justify-between gap-3`}>
                   <div className={`text-xs ${theme.textMuted} flex items-center gap-1.5`}>
                     <Lock className="w-3.5 h-3.5 text-neutral-400" />
-                    <span>Values are written directly to backend <code className="font-mono font-bold">.env</code> and cache-cleared instantly.</span>
+                    <span>Saved to backend <code className="font-mono font-bold">.env</code>. Leave secret fields blank to keep existing values.</span>
                   </div>
 
                   <button 
@@ -2328,76 +2436,10 @@ export default function SuperAdminPage() {
                   const email = document.getElementById('newLeadEmail').value;
                   handleTransferOwnership(selectedClub.id, name, email);
                 }}
-                className={`w-full bg-[#E11D48] text-white font-black text-xs py-2.5 rounded-xl border-2 border-black ${theme.shadowSm} hover:bg-[#881337]`}
+                disabled={isTransferring}
+                className={`w-full bg-[#E11D48] text-white font-black text-xs py-2.5 rounded-xl border-2 border-black ${theme.shadowSm} hover:bg-[#881337] disabled:opacity-50`}
               >
-                Confirm Ownership Transfer
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL: LIVE UPGRADE SOCIAL METRICS */}
-      {editingSocialPlatform && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
-          <div className={`${theme.cardBg} border-2 ${theme.border} rounded-2xl max-w-sm w-full p-6 ${theme.shadow} space-y-4`}>
-            <div className={`flex items-center justify-between border-b-2 ${theme.itemBorder} pb-3`}>
-              <h2 className="text-base font-black font-arc-display uppercase tracking-tight flex items-center gap-2">
-                <Edit2 className="w-4 h-4 text-[#E11D48]" />
-                Upgrade {editingSocialPlatform}
-              </h2>
-              <button 
-                type="button" 
-                onClick={() => setEditingSocialPlatform(null)} 
-                className={`${theme.textMuted} hover:${theme.textPrimary} font-black`}
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className={`block font-bold mb-1 ${theme.textMuted} uppercase text-[10px]`}>Account Handle / URL</label>
-                <input 
-                  type="text" 
-                  value={socialEditForm.handle}
-                  onChange={(e) => setSocialEditForm({ ...socialEditForm, handle: e.target.value })}
-                  placeholder="@yourhandle" 
-                  className={`w-full border-2 ${theme.border} rounded-xl p-2.5 ${theme.inputBg} font-mono focus:outline-none`}
-                />
-              </div>
-
-              <div>
-                <label className={`block font-bold mb-1 ${theme.textMuted} uppercase text-[10px]`}>Live Follower / Subscriber Count</label>
-                <input 
-                  type="text" 
-                  value={socialEditForm.followers}
-                  onChange={(e) => setSocialEditForm({ ...socialEditForm, followers: e.target.value })}
-                  placeholder="e.g. 5,420" 
-                  className={`w-full border-2 ${theme.border} rounded-xl p-2.5 ${theme.inputBg} font-bold focus:outline-none`}
-                />
-              </div>
-
-              <div>
-                <label className={`block font-bold mb-1 ${theme.textMuted} uppercase text-[10px]`}>Engagement / Growth Rate</label>
-                <input 
-                  type="text" 
-                  value={socialEditForm.engagement}
-                  onChange={(e) => setSocialEditForm({ ...socialEditForm, engagement: e.target.value })}
-                  placeholder="e.g. 14.5% or +25%" 
-                  className={`w-full border-2 ${theme.border} rounded-xl p-2.5 ${theme.inputBg} focus:outline-none`}
-                />
-              </div>
-            </div>
-
-            <div className={`border-t-2 ${theme.border} pt-3 flex gap-2`}>
-              <button 
-                type="button"
-                onClick={() => handleSaveSocialUpdate(editingSocialPlatform)}
-                className={`w-full bg-[#E11D48] text-white font-black text-xs py-2.5 rounded-xl border-2 border-black ${theme.shadowSm} hover:bg-[#881337] flex items-center justify-center gap-1.5`}
-              >
-                <Check className="w-4 h-4" />
-                <span>Save & Upgrade Live</span>
+                {isTransferring ? 'Transferring...' : 'Confirm Ownership Transfer'}
               </button>
             </div>
           </div>
@@ -2462,10 +2504,11 @@ export default function SuperAdminPage() {
             <div className={`border-t-2 ${theme.border} pt-4`}>
               <button 
                 type="submit"
-                className={`w-full bg-[#E11D48] text-white font-black text-xs py-2.5 rounded-xl border-2 border-black ${theme.shadowSm} hover:bg-[#881337] flex items-center justify-center gap-2`}
+                disabled={pendingAction === 'create-form'}
+                className={`w-full bg-[#E11D48] text-white font-black text-xs py-2.5 rounded-xl border-2 border-black ${theme.shadowSm} hover:bg-[#881337] flex items-center justify-center gap-2 disabled:opacity-50`}
               >
                 <Plus className="w-4 h-4" />
-                <span>Publish Google Form Link</span>
+                <span>{pendingAction === 'create-form' ? 'Linking...' : 'Publish Google Form Link'}</span>
               </button>
             </div>
           </form>
@@ -2550,9 +2593,10 @@ export default function SuperAdminPage() {
             <div className={`border-t-2 ${theme.border} pt-4`}>
               <button 
                 type="submit"
-                className={`w-full bg-[#E11D48] text-white font-black text-xs py-2.5 rounded-xl border-2 border-black ${theme.shadowSm} hover:bg-[#881337]`}
+                disabled={pendingAction === 'create-notice' || isReformattingNotice}
+                className={`w-full bg-[#E11D48] text-white font-black text-xs py-2.5 rounded-xl border-2 border-black ${theme.shadowSm} hover:bg-[#881337] disabled:opacity-50`}
               >
-                Publish Notice to All Campuses
+                {pendingAction === 'create-notice' ? 'Publishing...' : 'Publish Notice'}
               </button>
             </div>
           </form>
@@ -2616,10 +2660,11 @@ export default function SuperAdminPage() {
             <div className={`border-t-2 ${theme.border} pt-4 flex gap-2`}>
               <button 
                 type="submit"
-                className={`w-full bg-[#E11D48] text-white font-black text-xs py-2.5 rounded-xl border-2 border-black ${theme.shadowSm} hover:bg-[#881337] flex items-center justify-center gap-2`}
+                disabled={pendingAction === 'create-key'}
+                className={`w-full bg-[#E11D48] text-white font-black text-xs py-2.5 rounded-xl border-2 border-black ${theme.shadowSm} hover:bg-[#881337] flex items-center justify-center gap-2 disabled:opacity-50`}
               >
                 <Plus className="w-4 h-4" />
-                <span>Save Key to Local Vault</span>
+                <span>{pendingAction === 'create-key' ? 'Encrypting...' : 'Encrypt & Save Secret'}</span>
               </button>
             </div>
           </form>

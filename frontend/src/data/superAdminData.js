@@ -5,9 +5,7 @@ export const initialSocialFeeds = {
     engagement: '8.4%',
     connected: true,
     latestPosts: [
-      { id: 'ig-1', caption: 'Flashback to AmiFIESTA Day 1 vibes! 🎸🔥', date: '2 hours ago', likes: 542, comments: 43 },
-      { id: 'ig-2', caption: 'Registrations for HackAmity Genesis are officially open!', date: '1 day ago', likes: 789, comments: 92 },
-      { id: 'ig-3', caption: 'Cadence Unplugged open mic lineup drop 🎤✨', date: '3 days ago', likes: 412, comments: 28 }
+      { id: 'ig-1', caption: 'Flashback to AmiFIESTA Day 1 vibes! 🎸🔥', date: '2 hours ago', likes: 542, comments: 43 }
     ]
   },
   threads: {
@@ -16,8 +14,7 @@ export const initialSocialFeeds = {
     engagement: '11.2%',
     connected: true,
     latestThreads: [
-      { id: 'th-1', text: 'Who is ready for hackathon weekend? Pizza orders are in 🍕💻', replies: 38, reposts: 14, date: '4 hours ago' },
-      { id: 'th-2', text: 'Reminder: Audition slots for Cadence close tonight at 11:59 PM.', replies: 19, reposts: 7, date: '1 day ago' }
+      { id: 'th-1', text: 'Who is ready for hackathon weekend? Pizza orders are in 🍕💻', replies: 38, reposts: 14, date: '4 hours ago' }
     ]
   },
   twitter: {
@@ -26,8 +23,7 @@ export const initialSocialFeeds = {
     engagement: '5.6%',
     connected: true,
     latestTweets: [
-      { id: 'tw-1', text: '🚀 Big news: Inter-college tech registrations have crossed 800+ teams across Eastern India!', retweets: 45, likes: 168, date: '6 hours ago' },
-      { id: 'tw-2', text: 'Check the new bus route schedules for exam week on Afterclass Notices.', retweets: 24, likes: 89, date: '2 days ago' }
+      { id: 'tw-1', text: '🚀 Big news: Inter-college tech registrations have crossed 800+ teams across Eastern India!', retweets: 45, likes: 168, date: '6 hours ago' }
     ]
   },
   linkedin: {
@@ -36,8 +32,7 @@ export const initialSocialFeeds = {
     engagement: '7.8%',
     connected: true,
     latestUpdates: [
-      { id: 'li-1', title: 'Campus Innovation Showcase 2026', impressions: 3240, reactions: 240, date: '2 days ago' },
-      { id: 'li-2', title: 'Student Perks Partnership: 100+ Brands onboarded', impressions: 4510, reactions: 380, date: '5 days ago' }
+      { id: 'li-1', title: 'Campus Innovation Showcase 2026', impressions: 3240, reactions: 240, date: '2 days ago' }
     ]
   }
 };
@@ -50,7 +45,7 @@ export const initialFormSubmissions = [
     phone: '+91 98765 43210',
     program: 'B.Tech CSE, 3rd Year',
     targetType: 'Club Recruitment',
-    targetTitle: 'Amity Turing Club — AI Lead',
+    targetTitle: 'Amity Fashion Club — Creative Lead',
     status: 'Pending',
     submittedAt: 'Nov 21, 2026 • 09:30 PM',
     portfolioUrl: 'https://github.com/aarav-dev',

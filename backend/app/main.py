@@ -18,6 +18,8 @@ from app.modules.notices.router import router as notices_router
 from app.modules.forms.router import router as forms_router
 from app.modules.apikeys.router import router as apikeys_router
 from app.modules.systemsettings.router import router as systemsettings_router
+from app.modules.events.router import router as events_router
+from app.modules.admin import router as admin_router
 
 settings = get_settings()
 
@@ -67,3 +69,5 @@ app.include_router(notices_router, prefix=settings.api_prefix)
 app.include_router(forms_router, prefix=settings.api_prefix)
 app.include_router(apikeys_router, prefix=settings.api_prefix)
 app.include_router(systemsettings_router, prefix=settings.api_prefix)
+app.include_router(events_router, prefix=settings.api_prefix)
+app.include_router(admin_router, prefix=settings.api_prefix)

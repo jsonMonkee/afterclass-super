@@ -1,48 +1,51 @@
 'use client';
 
 import React, { useState, Suspense } from 'react';
-import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ShieldCheck, Users, Store, Terminal, ArrowRight, Lock, UserCheck } from 'lucide-react';
-import Footer from '../../components/Footer';
+import { Users, Store, Terminal, ArrowRight, Lock, UserCheck, ShieldCheck } from 'lucide-react';
 
 function LoginFormContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const initialRole = searchParams.get('role') || 'club_lead';
-
-  const [selectedRole, setSelectedRole] = useState(initialRole);
-  const [username, setUsername] = useState('club_turing');
-  const [password, setPassword] = useState('password123');
-  const [isLoading, setIsLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
+  const initialRole = searchParams.get('role') || 'superadmin';
 
   const quickRoles = [
     {
+      id: 'superadmin',
+      label: 'Super Admin',
+      emoji: '👑',
+      user: 'superadmin',
+      pass: 'wyrcan_superadmin_2026',
+      activeClass: 'bg-white text-[#E11D48] border-white shadow-[4px_4px_0px_rgba(0,0,0,0.35)]',
+      desc: 'Full platform control, moderation & overrides',
+    },
+    {
       id: 'club_lead',
       label: 'Club Leader',
+      emoji: '🎯',
       user: 'club_turing',
       pass: 'password123',
-      icon: Users,
-      desc: 'Update society events, bio, and auditions'
+      activeClass: 'bg-[#2563EB] text-white border-white shadow-[4px_4px_0px_#000]',
+      desc: 'Publish events & manage your club profile',
     },
     {
       id: 'dhanda_vendor',
-      label: 'Dhanda Promoter',
+      label: 'Dhanda Owner',
+      emoji: '🛍️',
       user: 'vendor_ananya',
       pass: 'password123',
-      icon: Store,
-      desc: 'Manage your campus service listings & ads'
+      activeClass: 'bg-[#059669] text-white border-white shadow-[4px_4px_0px_#000]',
+      desc: 'Manage your storefront, images & listings',
     },
-    {
-      id: 'superadmin',
-      label: 'Superadmin / Dev',
-      user: 'superadmin',
-      pass: 'wyrcan_superadmin_2026',
-      icon: Terminal,
-      desc: 'Platform moderation, verification & overrides'
-    }
   ];
+
+  const defaultProfile = quickRoles.find((r) => r.id === initialRole) || quickRoles[0];
+
+  const [selectedRole, setSelectedRole] = useState(defaultProfile.id);
+  const [username, setUsername] = useState(defaultProfile.user);
+  const [password, setPassword] = useState(defaultProfile.pass);
+  const [isLoading, setIsLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
   const handleSelectRole = (role) => {
     setSelectedRole(role.id);
@@ -60,7 +63,7 @@ function LoginFormContent() {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password })
+        body: JSON.stringify({ username, password }),
       });
 
       const data = await res.json();
@@ -75,105 +78,130 @@ function LoginFormContent() {
 
       if (data.user.role === 'dhanda_vendor') {
         router.push('/dhanda/portal');
+      } else if (data.user.role === 'club_lead') {
+        router.push('/club-portal');
       } else {
         router.push('/admin');
       }
-    } catch (err) {
+    } catch {
       setErrorMsg('Network error. Please try again.');
       setIsLoading(false);
     }
   };
 
   return (
-    <div className="max-w-xl w-full bg-white rounded-3xl border-[3px] border-black p-6 sm:p-8 shadow-[8px_8px_0px_#000000]">
-      {/* Role Tabs */}
-      <div className="mb-6">
-        <span className="font-arc-mono text-xs font-black uppercase text-black/60 block mb-2">
-          Select Your Portal Role (Quick Demo Fill)
-        </span>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          {quickRoles.map(r => {
-            const Icon = r.icon;
-            const isSelected = selectedRole === r.id;
-            return (
-              <button
-                key={r.id}
-                type="button"
-                onClick={() => handleSelectRole(r)}
-                className={`p-3 rounded-2xl border-2 text-left transition-all cursor-pointer ${
-                  isSelected
-                    ? 'bg-black text-white border-black shadow-[2px_2px_0px_#E11D48]'
-                    : 'bg-[#FFFDF5] border-black/15 text-black hover:border-black'
-                }`}
-              >
-                <Icon size={16} className={isSelected ? 'text-[#FEF08A]' : 'text-black/60'} />
-                <span className="font-arc-display text-xs font-black block mt-1">
-                  {r.label}
-                </span>
-              </button>
-            );
-          })}
+    <div className="min-h-screen w-full grid grid-cols-1 lg:grid-cols-2 bg-[#FFFDF5]">
+      {/* LEFT SECTION: Full-bleed Image */}
+      <div className="relative hidden lg:block min-h-screen overflow-hidden border-r-[3px] border-black">
+        <img
+          src="https://images.unsplash.com/photo-1523580494863-6f3031224c94?auto=format&fit=crop&w=1400&q=85"
+          alt="Afterclass Campus"
+          className="absolute inset-0 w-full h-full object-cover"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-[#E11D48]/30" />
+        <div className="relative z-10 h-full flex flex-col justify-between p-12 text-white">
+          <div className="inline-flex items-center gap-2.5 px-4 py-2 rounded-full bg-black/70 border border-white/20 w-fit backdrop-blur-md">
+            <ShieldCheck size={16} className="text-[#E11D48]" />
+            <span className="font-arc-mono text-xs font-bold tracking-wider uppercase">
+              Afterclass Control Center
+            </span>
+          </div>
+          <div>
+            <h1 className="font-arc-display text-5xl font-black leading-tight tracking-tight">
+              Manage Campus.
+              <br />
+              <span className="text-[#E11D48]">All In One Place.</span>
+            </h1>
+            <p className="font-arc-mono text-sm text-white/80 mt-4 max-w-md">
+              Dedicated access for Super Admins, Club Leaders, and Dhanda Storefront Owners.
+            </p>
+          </div>
         </div>
       </div>
 
-      {errorMsg && (
-        <div className="bg-rose-100 border-2 border-rose-400 text-[#E11D48] p-3 rounded-xl font-arc-mono text-xs font-bold mb-4">
-          {errorMsg}
+      {/* RIGHT SECTION: Mobile background image, Desktop solid red */}
+      <div className="relative min-h-screen flex items-center justify-center p-6 sm:p-12 bg-[#E11D48] text-white">
+        <div
+          className="lg:hidden absolute inset-0 bg-cover bg-center"
+          style={{ backgroundImage: "url('/images/login-mobile-bg.jpg')" }}
+        />
+        <div className="lg:hidden absolute inset-0 bg-black/45 backdrop-blur-[1px]" />
+        <div className="relative z-10 w-full max-w-md">
+          <div className="mb-8">
+            <span className="font-arc-mono text-[11px] font-black uppercase tracking-widest text-white/80">
+              Portal Authentication
+            </span>
+            <h2 className="font-arc-display text-4xl font-black text-white mt-1">Sign In</h2>
+            <p className="font-arc-mono text-xs text-white/80 mt-1.5">
+              Sign in with your credentials.
+            </p>
+          </div>
+
+          {/* Predefined Profiles */}
+          <div className="grid grid-cols-3 gap-2.5 mb-6">
+            {quickRoles.map((role) => {
+              const active = selectedRole === role.id;
+              return (
+                <button
+                  type="button"
+                  key={role.id}
+                  onClick={() => handleSelectRole(role)}
+                  className={`p-3 rounded-2xl border-2 text-left transition-all cursor-pointer ${
+                    active
+                      ? role.activeClass
+                      : 'bg-white/10 text-white border-white/40 hover:bg-white/20'
+                  }`}
+                >
+                  <div className="text-xl mb-1">{role.emoji}</div>
+                  <div className="font-arc-display text-xs font-black leading-tight">{role.label}</div>
+                </button>
+              );
+            })}
+          </div>
+
+          <form onSubmit={handleLogin} className="space-y-4">
+            <div>
+              <label className="font-arc-mono text-xs font-black uppercase text-white flex items-center gap-1.5 mb-1.5">
+                <UserCheck size={14} /> Username
+              </label>
+              <input
+                type="text"
+                required
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                className="w-full px-4 py-3 rounded-xl border-2 border-white/70 bg-white/15 text-white placeholder-white/60 font-arc-mono text-sm focus:outline-none focus:border-white focus:bg-white/20"
+              />
+            </div>
+
+            <div>
+              <label className="font-arc-mono text-xs font-black uppercase text-white flex items-center gap-1.5 mb-1.5">
+                <Lock size={14} /> Password
+              </label>
+              <input
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full px-4 py-3 rounded-xl border-2 border-white/70 bg-white/15 text-white placeholder-white/60 font-arc-mono text-sm focus:outline-none focus:border-white focus:bg-white/20"
+              />
+            </div>
+
+            {errorMsg && (
+              <div className="p-3 rounded-xl border-2 border-white bg-black/30 text-white font-arc-mono text-xs font-bold">
+                {errorMsg}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={isLoading}
+              className="w-full py-3.5 rounded-2xl border-2 border-white bg-white text-[#E11D48] font-arc-display font-black text-base shadow-[4px_4px_0px_#000] hover:bg-black hover:text-white hover:border-black transition-all cursor-pointer flex items-center justify-center gap-2 disabled:opacity-60"
+            >
+              {isLoading ? 'Signing in...' : 'Enter Portal'}
+              <ArrowRight size={18} />
+            </button>
+          </form>
         </div>
-      )}
-
-      {/* Form */}
-      <form onSubmit={handleLogin} className="space-y-4">
-        <div>
-          <label className="font-arc-mono text-xs font-black uppercase text-black block mb-1">
-            Username / Identifier
-          </label>
-          <input
-            type="text"
-            required
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            className="w-full p-3 rounded-xl bg-[#FFFDF5] border-2 border-black/20 focus:border-black font-arc-mono text-xs text-black focus:outline-none"
-          />
-        </div>
-
-        <div>
-          <label className="font-arc-mono text-xs font-black uppercase text-black block mb-1">
-            Password
-          </label>
-          <input
-            type="password"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="w-full p-3 rounded-xl bg-[#FFFDF5] border-2 border-black/20 focus:border-black font-arc-mono text-xs text-black focus:outline-none"
-          />
-        </div>
-
-        <button
-          type="submit"
-          disabled={isLoading}
-          className="w-full bg-[#E11D48] hover:bg-black text-white py-3.5 rounded-xl font-arc-mono text-xs font-black uppercase tracking-wider transition-colors shadow-[3px_3px_0px_#000000] cursor-pointer flex items-center justify-center gap-2"
-        >
-          {isLoading ? (
-            <span>Authenticating...</span>
-          ) : (
-            <>
-              <span>Sign In to {selectedRole === 'dhanda_vendor' ? 'Dhanda Portal' : 'Admin Studio'}</span>
-              <ArrowRight size={14} />
-            </>
-          )}
-        </button>
-      </form>
-
-      {/* Regular Student Notice */}
-      <div className="mt-6 pt-4 border-t border-black/10 text-center">
-        <p className="font-sans text-xs text-black/60">
-          Just an Amity student looking for events or notes?{' '}
-          <Link href="/" className="font-arc-mono text-xs font-black text-[#E11D48] hover:underline">
-            Explore campus public feed →
-          </Link>
-        </p>
       </div>
     </div>
   );
@@ -181,36 +209,14 @@ function LoginFormContent() {
 
 export default function LoginPage() {
   return (
-    <div className="bg-[#E11D48] min-h-screen text-[#000000] flex flex-col font-sans select-none selection:bg-[#FFFDF5] selection:text-[#E11D48]">
-      
-      {/* Top Banner */}
-      <section className="arc-grain-red text-white pt-8 pb-12 px-4 text-center">
-        <div className="max-w-2xl mx-auto">
-          <div className="inline-flex items-center gap-2 bg-[#881337] px-4 py-1.5 rounded-full font-arc-mono text-xs uppercase tracking-wider text-[#FFFDF5] mb-4 border border-white/15">
-            <Lock size={13} />
-            <span>COMMUNITY LEAD & ADMIN PORTAL</span>
-          </div>
-          <h1 className="font-arc-display text-white text-3xl sm:text-5xl font-black mb-3">
-            Afterclass Portal Login
-          </h1>
-          <p className="font-sans text-xs sm:text-sm text-white/80 max-w-md mx-auto">
-            Regular students do not need to sign in! This portal is strictly for verified club leaders, campus vendors, and platform engineers.
-          </p>
+    <Suspense
+      fallback={
+        <div className="min-h-screen w-full bg-[#E11D48] flex items-center justify-center font-arc-mono text-white text-sm font-bold">
+          Loading Login...
         </div>
-      </section>
-
-      {/* Main Login Card wrapped in Suspense */}
-      <div className="bg-[#FFFDF5] flex-1 py-12 px-4 sm:px-6 flex items-center justify-center">
-        <Suspense fallback={
-          <div className="font-arc-mono text-xs text-black font-bold p-8 bg-white rounded-3xl border-2 border-black">
-            Loading authentication portal...
-          </div>
-        }>
-          <LoginFormContent />
-        </Suspense>
-      </div>
-
-      <Footer />
-    </div>
+      }
+    >
+      <LoginFormContent />
+    </Suspense>
   );
 }

@@ -11,6 +11,7 @@ def to_api_club(row: dict) -> dict:
         "openRoles": row.get("open_roles"),
         "membersCount": row.get("members_count", 0),
         "activeEvents": row.get("active_events", 0),
+        "leadEmail": row.get("lead_email"),
         "recruitmentStatus": row.get("recruitment_status"),
         "lastUpdated": row.get("last_updated"),
     }
@@ -32,6 +33,8 @@ def update_club(client: Client, campus_id: str, club_id: str, changes: dict) -> 
         "description": "description",
         "tagline": "tagline",
         "image": "image",
+        "lead": "lead",
+        "leadEmail": "lead_email",
     }
     normalized = {fields[key]: value for key, value in changes.items() if key in fields}
     normalized["last_updated"] = datetime.now(timezone.utc).isoformat()

@@ -1,136 +1,121 @@
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
-from typing import List, Optional
+import json
 import uuid
 from datetime import datetime
-from app.core.local_db import get_db
+from typing import Optional
 
-import os
-import json
 import httpx
-from dotenv import load_dotenv
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from app.core.audit import record_audit
+from app.core.config import get_settings
+from app.core.local_db import get_db
+from app.core.security import require_superadmin
 
 router = APIRouter(prefix="/notices", tags=["notices"])
 
+
 class ReformatRequest(BaseModel):
-    rough_text: str
+    rough_text: str = Field(min_length=1, max_length=5000)
     tone: Optional[str] = "Professional Campus Notice"
 
-@router.post("/ai-reformat")
-def ai_reformat_notice(payload: ReformatRequest):
-    load_dotenv()
-    api_key = os.getenv("GROQ_API_KEY")
-    if not api_key:
-        raise HTTPException(status_code=500, detail="GROQ_API_KEY is not configured in backend environment.")
 
-    rough_text = payload.rough_text.strip()
-    if not rough_text:
-        raise HTTPException(status_code=400, detail="Notice rough text is required.")
+@router.post("/ai-reformat", dependencies=[Depends(require_superadmin)])
+def ai_reformat_notice(payload: ReformatRequest):
+    api_key = get_settings().groq_api_key
+    if not api_key:
+        raise HTTPException(status_code=503, detail="GROQ_API_KEY is not configured in backend environment.")
 
     system_prompt = (
         "You are an expert university administrative communications writer for Afterclass Amity. "
         "Take the user's rough or informal student announcement notes and reformat them into an authoritative, "
-        "high-clarity, student-engaging circular. "
-        "Respond ONLY with a valid JSON object matching this schema:\n"
-        "{\n"
-        '  "title": "Clear, uppercase or headline capitalized punchy title (max 70 chars)",\n'
-        '  "category": "One of: Urgent Alert | Exam & Academics | Cultural Fest | Campus Facilities",\n'
-        '  "badge": "One of: URGENT | OFFICIAL | FEST | UPDATE",\n'
-        '  "excerpt": "Well-formatted 2-3 sentence announcement with critical times, locations, and actions clearly stated."\n'
-        "}"
+        "high-clarity, student-engaging circular. Respond ONLY with a valid JSON object matching this schema:\n"
+        '{"title": "Clear headline (max 70 chars)", "category": "One of: Urgent Alert | Exam & Academics | Cultural Fest | Campus Facilities",'
+        ' "badge": "One of: URGENT | OFFICIAL | FEST | UPDATE", "excerpt": "A clear 2-3 sentence announcement."}'
     )
-
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": "application/json"
-    }
     body = {
         "model": "qwen/qwen3.8-27b",
         "messages": [
             {"role": "system", "content": system_prompt},
-            {"role": "user", "content": f"Tone: {payload.tone}\nNotes:\n{rough_text}"}
+            {"role": "user", "content": f"Tone: {payload.tone}\nNotes:\n{payload.rough_text.strip()}"},
         ],
         "response_format": {"type": "json_object"},
         "temperature": 0.2,
-        "max_tokens": 300
+        "max_tokens": 500,
     }
-
     try:
-        res = httpx.post("https://api.groq.com/openai/v1/chat/completions", headers=headers, json=body, timeout=12.0)
-        if res.status_code != 200:
-            raise HTTPException(status_code=res.status_code, detail=f"Groq API error: {res.text}")
-        data = res.json()
-        content_str = data["choices"][0]["message"]["content"]
-        parsed = json.loads(content_str)
+        response = httpx.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            json=body,
+            timeout=20,
+        )
+        if response.status_code != 200:
+            raise HTTPException(status_code=502, detail="Groq could not reformat this notice. Check the API key and model access.")
+        parsed = json.loads(response.json()["choices"][0]["message"]["content"])
         return {
             "success": True,
             "reformatted": {
-                "title": parsed.get("title", ""),
-                "category": parsed.get("category", "Urgent Alert"),
-                "badge": parsed.get("badge", "OFFICIAL"),
-                "excerpt": parsed.get("excerpt", "")
-            }
+                "title": str(parsed.get("title", ""))[:70],
+                "category": str(parsed.get("category", "Urgent Alert"))[:80],
+                "badge": str(parsed.get("badge", "OFFICIAL"))[:30],
+                "excerpt": str(parsed.get("excerpt", ""))[:2000],
+            },
         }
-    except json.JSONDecodeError:
-        raise HTTPException(status_code=500, detail="Failed to parse LLM structured response.")
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error connecting to Groq LLM: {str(e)}")
+    except (json.JSONDecodeError, KeyError, IndexError, TypeError) as exc:
+        raise HTTPException(status_code=502, detail="Groq returned an invalid notice response.") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Could not connect to Groq.") from exc
+
 
 class NoticeCreate(BaseModel):
-    title: str
-    category: str = "Urgent Alert"
-    badge: str = "NEW"
-    excerpt: str
+    title: str = Field(min_length=2, max_length=150)
+    category: str = Field(default="Urgent Alert", min_length=2, max_length=80)
+    badge: str = Field(default="NEW", min_length=1, max_length=30)
+    excerpt: str = Field(min_length=2, max_length=2000)
+
 
 @router.get("")
 def list_notices():
     conn = get_db()
-    cursor = conn.execute("SELECT * FROM notices ORDER BY created_at DESC")
-    rows = [dict(row) for row in cursor.fetchall()]
-    conn.close()
-    return {"success": True, "count": len(rows), "data": rows}
+    try:
+        rows = [dict(row) for row in conn.execute("SELECT * FROM notices ORDER BY created_at DESC").fetchall()]
+        return {"success": True, "count": len(rows), "data": rows}
+    finally:
+        conn.close()
 
-@router.post("", status_code=201)
+
+@router.post("", status_code=201, dependencies=[Depends(require_superadmin)])
 def create_notice(payload: NoticeCreate):
     notice_id = f"notice-{uuid.uuid4().hex[:8]}"
     now = datetime.now()
-    date_str = now.strftime("%b %d, %Y")
-    time_str = now.strftime("%I:%M %p")
-    
+    values = (
+        notice_id, payload.title.strip(), payload.category.strip(), payload.badge.strip().upper(),
+        now.strftime("%b %d, %Y"), now.strftime("%I:%M %p"), payload.excerpt.strip(),
+    )
     conn = get_db()
-    with conn:
-        conn.execute("""
-            INSERT INTO notices (id, title, category, badge, date, time, excerpt)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-        """, (
-            notice_id,
-            payload.title,
-            payload.category,
-            payload.badge,
-            date_str,
-            time_str,
-            payload.excerpt
-        ))
-    conn.close()
-    
-    return {
-        "success": True,
-        "message": "Notice published to all campuses successfully!",
-        "notice": {
-            "id": notice_id,
-            "title": payload.title,
-            "category": payload.category,
-            "badge": payload.badge,
-            "date": date_str,
-            "time": time_str,
-            "excerpt": payload.excerpt
-        }
-    }
+    try:
+        with conn:
+            conn.execute(
+                "INSERT INTO notices (id, title, category, badge, date, time, excerpt) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                values,
+            )
+        record_audit(actor="superadmin", action=f"Published notice: {payload.title.strip()}", category="Notices", resource_id=notice_id)
+        notice = dict(zip(("id", "title", "category", "badge", "date", "time", "excerpt"), values))
+        return {"success": True, "message": "Notice published.", "notice": notice}
+    finally:
+        conn.close()
 
-@router.delete("/{notice_id}")
+
+@router.delete("/{notice_id}", dependencies=[Depends(require_superadmin)])
 def delete_notice(notice_id: str):
     conn = get_db()
-    with conn:
-        conn.execute("DELETE FROM notices WHERE id = ?", (notice_id,))
-    conn.close()
-    return {"success": True, "message": f"Notice {notice_id} deleted."}
+    try:
+        with conn:
+            cursor = conn.execute("DELETE FROM notices WHERE id = ?", (notice_id,))
+            if cursor.rowcount == 0:
+                raise HTTPException(status_code=404, detail="Notice not found.")
+        record_audit(actor="superadmin", action=f"Deleted notice: {notice_id}", category="Notices", resource_id=notice_id)
+        return {"success": True, "message": "Notice deleted."}
+    finally:
+        conn.close()

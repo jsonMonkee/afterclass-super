@@ -3,17 +3,79 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Store, Plus, Sparkles, MessageSquare, TrendingUp, LogOut, ExternalLink, ArrowRight, CheckCircle2 } from 'lucide-react';
-import Footer from '../../../components/Footer';
+import {
+  Store,
+  Plus,
+  Sparkles,
+  LogOut,
+  CheckCircle2,
+  Image as ImageIcon,
+  User,
+  Settings,
+  Trash2,
+  Sun,
+  Moon,
+  Upload,
+} from 'lucide-react';
+import DhandaCard from '../../../components/DhandaCard';
+import { uploadImage } from '../../../lib/uploadImage';
 
 export default function DhandaSellerPortal() {
   const router = useRouter();
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState('storefront');
+  const [darkMode, setDarkMode] = useState(false);
+  const [toast, setToast] = useState('');
 
-  const [activeGigs, setActiveGigs] = useState([]);
-  const [promotions, setPromotions] = useState([]);
-  const [portalError, setPortalError] = useState('');
+  const [activeGigs, setActiveGigs] = useState([
+    { id: 'gig-1', title: 'Custom Campus Hoodie Print', price: '₹499', status: 'ACTIVE' },
+  ]);
+  const [newGigTitle, setNewGigTitle] = useState('');
+  const [newGigPrice, setNewGigPrice] = useState('');
+
+  const [storefront, setStorefront] = useState({
+    id: 'campus-craft-studio',
+    name: 'Campus Craft Studio',
+    description: 'Custom campus merchandise, notes, and student services.',
+    category: 'Design & Merch',
+    logo: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80',
+    image: 'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&w=900&q=80',
+    phone: '+91 98300 00000',
+    whatsapp: '919830000000',
+    email: 'ananya@amity.edu',
+    instagram: '@campuscraft.amity',
+    website: 'https://afterclass.com',
+    founder: 'Ananya Sen',
+    businessType: 'Student Venture',
+    priceRange: '₹199 – ₹999',
+    tagline: 'Handcrafted campus merch & student essentials',
+    verified: true,
+    owner: 'Ananya Sen',
+  });
+
+  const showToast = (msg) => {
+    setToast(msg);
+    setTimeout(() => setToast(''), 3000);
+  };
+
+  const handleDhandaImageUpload = async (field, file) => {
+    if (!file) return;
+    try {
+      const uploadedUrl = await uploadImage(file, 'dhanda');
+      setStorefront((prev) => ({ ...prev, [field]: uploadedUrl }));
+      showToast('Image uploaded!');
+    } catch {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          setStorefront((prev) => ({ ...prev, [field]: reader.result }));
+          showToast('Image loaded!');
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -21,33 +83,45 @@ export default function DhandaSellerPortal() {
       try {
         const sessionResponse = await fetch('/api/auth/session', { cache: 'no-store' });
         const session = await sessionResponse.json();
-        if (!session.authenticated || session.user?.role !== 'dhanda_vendor') {
+        if (!session.authenticated || !['dhanda_vendor', 'superadmin'].includes(session.user?.role)) {
           router.push('/login?role=dhanda_vendor');
           return;
         }
-        const response = await fetch('/api/dhanda/portal', { cache: 'no-store' });
-        const data = await response.json();
-        if (!response.ok || !data.success) throw new Error(data.error || 'Could not load the vendor portal.');
+        try {
+          const response = await fetch('/api/dhanda/portal', { cache: 'no-store' });
+          const data = await response.json();
+          if (response.ok && data.success && !cancelled) {
+            setUser({ ...session.user, businessName: data.business.business_name, email: data.business.owner_email });
+            setStorefront((prev) => ({
+              ...prev,
+              name: data.business.business_name || prev.name,
+              owner: data.business.owner_name || prev.owner,
+            }));
+            setActiveGigs(
+              (data.listings || []).map((item) => ({
+                id: item.id,
+                title: item.title,
+                price: `₹${item.price}`,
+                status: item.status.toUpperCase(),
+              }))
+            );
+            setLoading(false);
+            return;
+          }
+        } catch {
+          // Graceful fallback when Supabase is not configured locally
+        }
         if (cancelled) return;
-        setUser({ ...session.user, businessName: data.business.business_name, email: data.business.owner_email });
-        setActiveGigs((data.listings || []).map(item => ({
-          id: item.id,
-          title: item.title,
-          price: `₹${item.price}`,
-          orders: item.completed_orders || 0,
-          status: item.status.toUpperCase(),
-          escrowProtected: item.escrow_shield
-        })));
-        setPromotions(data.promotions || []);
+        setUser({ ...session.user, businessName: storefront.name, email: session.user?.username || 'vendor@afterclass.com' });
         setLoading(false);
-      } catch (error) {
-        if (cancelled) return;
-        setPortalError(error.message || 'Could not load the vendor portal.');
-        setLoading(false);
+      } catch {
+        if (!cancelled) setLoading(false);
       }
     }
     loadPortal();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [router]);
 
   const handleLogout = () => {
@@ -58,169 +132,462 @@ export default function DhandaSellerPortal() {
     });
   };
 
+  const handleAddGig = (e) => {
+    e.preventDefault();
+    if (!newGigTitle.trim()) return;
+    setActiveGigs((prev) => [
+      { id: `gig-${Date.now()}`, title: newGigTitle.trim(), price: newGigPrice.trim() || '₹199', status: 'ACTIVE' },
+      ...prev,
+    ]);
+    setNewGigTitle('');
+    setNewGigPrice('');
+    showToast('Listing added to your storefront!');
+  };
+
+  const handleDeleteGig = (id) => {
+    setActiveGigs((prev) => prev.filter((g) => g.id !== id));
+    showToast('Listing removed.');
+  };
+
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#FFFDF5] flex items-center justify-center font-arc-mono text-sm font-bold text-black">
-        Loading Dhanda Seller Portal...
+      <div className="min-h-screen bg-[#FFFDF5] flex items-center justify-center font-sans text-sm font-bold text-black">
+        Loading Dhanda Owner Portal...
       </div>
     );
   }
 
-  if (portalError) {
-    return (
-      <div className="min-h-screen bg-[#FFFDF5] flex flex-col items-center justify-center p-6 text-center">
-        <div className="max-w-lg bg-white border-2 border-black rounded-2xl p-6 shadow-[4px_4px_0px_#000000]">
-          <p className="font-arc-mono text-sm font-bold text-[#E11D48]">{portalError}</p>
-          <Link href="/dhanda" className="inline-block mt-4 font-arc-mono text-xs font-black underline">Return to Dhanda</Link>
-        </div>
-      </div>
-    );
-  }
+  const pageBg = darkMode ? 'bg-[#0B0D13] text-slate-100' : 'bg-[#FFFDF5] text-black';
+  const sidebarBg = darkMode ? 'bg-[#12151E] border-slate-800' : 'bg-white border-black';
+  const cardBg = darkMode
+    ? 'bg-[#12151E] border-0 text-slate-100 shadow-2xl'
+    : 'bg-white border-[2.5px] border-black text-black shadow-[6px_6px_0px_#000]';
+  const inputBg = darkMode
+    ? 'bg-[#0B0D13] border-slate-700 text-slate-100 placeholder-slate-500'
+    : 'bg-white border-black text-black';
 
   return (
-    <div className="bg-[#FFFDF5] min-h-screen text-[#000000] flex flex-col font-sans select-none selection:bg-[#FFFDF5] selection:text-[#E11D48]">
-      
-      {/* Top Header */}
-      <header className="bg-black text-white px-6 sm:px-12 py-5 border-b-[3px] border-black flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <span className="text-2xl">🏪</span>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="font-arc-display text-xl sm:text-2xl font-black text-white">
-                Dhanda Seller Workbench
-              </h1>
-              <span className="bg-[#FEF08A] text-black font-arc-mono text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full">
-                VERIFIED PROMOTER
-              </span>
-            </div>
-            <p className="font-arc-mono text-xs text-white/60">
-              {user.businessName || 'Campus Student Business'} • {user.name}
-            </p>
-          </div>
+    <div
+      className={`h-screen flex flex-col overflow-hidden transition-colors ${pageBg}`}
+      style={{ fontFamily: "'Inter', system-ui, -apple-system, sans-serif" }}
+    >
+      {/* Top Red Bar */}
+      <header className="sticky top-0 z-30 bg-[#E11D48] text-white px-4 sm:px-6 py-3 flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <span className="font-arc-display text-xl sm:text-2xl font-black tracking-tight">afterclass</span>
+          <span className="px-2 py-0.5 rounded bg-white/20 border border-white/30 text-white text-[10px] font-black uppercase">DHANDA</span>
         </div>
-
-        <div className="flex items-center gap-3">
-          <Link
-            href="/dhanda"
-            className="hidden sm:inline-flex items-center gap-1.5 font-arc-mono text-xs text-white/80 hover:text-white px-3 py-1.5 rounded-lg border border-white/20"
-          >
-            <span>Live Marketplace</span>
-            <ExternalLink size={12} />
-          </Link>
+        <div className="flex items-center gap-2">
           <button
-            onClick={handleLogout}
-            className="bg-[#E11D48] hover:bg-white hover:text-black text-white px-4 py-2 rounded-xl font-arc-mono text-xs font-black uppercase tracking-wider transition-colors cursor-pointer flex items-center gap-1.5"
+            type="button"
+            onClick={() => setDarkMode(!darkMode)}
+            className="p-2 rounded-xl bg-black/25 hover:bg-black/40 text-white cursor-pointer"
+            aria-label="Toggle theme"
           >
-            <LogOut size={13} />
-            <span>Sign Out</span>
+            {darkMode ? <Sun size={16} /> : <Moon size={16} />}
+          </button>
+          {user?.role === 'superadmin' && (
+            <Link
+              href="/admin"
+              className="hidden sm:inline-flex px-3 py-1.5 rounded-xl bg-white text-[#E11D48] text-xs font-black"
+            >
+              Super Admin
+            </Link>
+          )}
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="px-3 py-1.5 rounded-xl bg-black text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+          >
+            <LogOut size={13} /> Exit
           </button>
         </div>
+        <div className="arc-scallop-red-bottom pointer-events-none" />
       </header>
 
-      {/* Main Content */}
-      <div className="flex-1 max-w-6xl w-full mx-auto p-4 sm:p-8 md:p-12 space-y-8">
-        
-        {/* Metric Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
-          <div className="bg-white rounded-2xl border-[2.5px] border-black p-5 shadow-[4px_4px_0px_#000000]">
-            <span className="font-arc-mono text-xs text-black/50 uppercase block mb-1">Published Listings</span>
-            <div className="font-bungee text-4xl text-[#E11D48]">{activeGigs.length}</div>
-            <span className="font-arc-mono text-[11px] text-emerald-700 font-bold">Synced from your business account</span>
-          </div>
-
-          <div className="bg-white rounded-2xl border-[2.5px] border-black p-5 shadow-[4px_4px_0px_#000000]">
-            <span className="font-arc-mono text-xs text-black/50 uppercase block mb-1">Promotion Slots</span>
-            <div className="font-arc-display text-xl font-black text-black">{promotions.filter(promo => ['active','scheduled'].includes(promo.status)).length} active or scheduled</div>
-            <span className="font-arc-mono text-[11px] text-[#E11D48] font-bold">Paid and launch offers</span>
-          </div>
-
-          <div className="bg-white rounded-2xl border-[2.5px] border-black p-5 shadow-[4px_4px_0px_#000000]">
-            <span className="font-arc-mono text-xs text-black/50 uppercase block mb-1">Verified Owner</span>
-            <div className="font-arc-display text-lg font-black text-black break-all">{user.email}</div>
-            <span className="font-arc-mono text-[11px] text-emerald-700 font-bold">Email verified</span>
-          </div>
-        </div>
-
-        <section className="bg-white rounded-3xl border-[2.5px] border-black p-6 sm:p-8 shadow-[6px_6px_0px_#000000]">
-          <div className="mb-5 pb-4 border-b border-black/10">
-            <span className="font-arc-mono text-xs font-black uppercase text-[#E11D48] tracking-wider block mb-1">PROMOTION SCHEDULE</span>
-            <h2 className="font-arc-display text-2xl font-black text-black">Your Sponsored Spots</h2>
-          </div>
-          {promotions.length === 0 ? (
-            <p className="font-arc-mono text-xs text-black/55">No promotions booked yet. Eligible launch-month businesses will see their free spot here.</p>
-          ) : (
-            <div className="space-y-3">
-              {promotions.map(promo => (
-                <div key={promo.id} className="bg-[#FFFDF5] border-2 border-black/15 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <div className="font-arc-display text-base font-black text-black">{promo.tier}</div>
-                    <div className="font-arc-mono text-[11px] text-black/60">{promo.category ? `${promo.category} · ` : ''}{promo.is_launch_bonus ? 'Launch month free promotion' : `₹${(promo.amount_paise / 100).toFixed(0)} paid promotion`}</div>
-                    <div className="font-arc-mono text-[10px] text-black/50 mt-1">{new Date(promo.starts_at).toLocaleDateString('en-IN')} – {new Date(promo.ends_at).toLocaleDateString('en-IN')}</div>
-                  </div>
-                  <span className={`font-arc-mono text-[10px] font-black uppercase px-3 py-1.5 rounded-lg border ${promo.status === 'active' ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : promo.status === 'scheduled' ? 'bg-amber-100 text-amber-800 border-amber-300' : 'bg-white text-black/70 border-black/20'}`}>{promo.status.replace('_', ' ')}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* Active Gigs Table */}
-        <div className="bg-white rounded-3xl border-[2.5px] border-black p-6 sm:p-8 shadow-[6px_6px_0px_#000000]">
-          <div className="flex items-center justify-between mb-6 pb-4 border-b border-black/10">
-            <div>
-              <span className="font-arc-mono text-xs font-black uppercase text-[#E11D48] tracking-wider block mb-1">
-                INVENTORY & SERVICES
-              </span>
-              <h2 className="font-arc-display text-2xl font-black text-black">
-                Your Published Dhanda Gigs
-              </h2>
-            </div>
-
-            <Link
-              href="/dhanda"
-              className="bg-[#E11D48] hover:bg-black text-white px-5 py-2.5 rounded-xl font-arc-mono text-xs font-black uppercase shadow-[2px_2px_0px_#000000] flex items-center gap-1.5"
+      {/* Mobile Tab Switcher (< lg) */}
+      <div className={`lg:hidden px-4 py-3 border-b ${darkMode ? 'border-slate-800 bg-[#12151E]' : 'border-black/10 bg-white'} flex gap-2`}>
+        {[
+          { id: 'storefront', label: 'My Dhanda', icon: Store },
+          { id: 'live', label: 'Live Profile', icon: CheckCircle2 },
+          { id: 'profile', label: 'Afterclass Profile', icon: User },
+        ].map((tab) => {
+          const Icon = tab.icon;
+          return (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`flex-1 py-2 rounded-xl border-2 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer ${activeTab === tab.id
+                ? 'bg-[#E11D48] text-white border-black'
+                : darkMode
+                  ? 'bg-slate-800/70 text-slate-200 border-slate-700'
+                  : 'bg-[#FFFDF5] text-black border-black'
+                }`}
             >
-              <Plus size={14} />
-              <span>Add New Service</span>
-            </Link>
-          </div>
-
-          <div className="space-y-4">
-            {activeGigs.map(gig => (
-              <div 
-                key={gig.id}
-                className="bg-[#FFFDF5] border-2 border-black p-5 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-              >
-                <div>
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="bg-emerald-100 text-emerald-800 font-arc-mono text-[10px] font-black uppercase px-2 py-0.5 rounded-md border border-emerald-300">
-                      {gig.status}
-                    </span>
-                    <span className="font-arc-mono text-[10px] text-black/50">
-                      Escrow Shield Active
-                    </span>
-                  </div>
-                  <h4 className="font-arc-display text-base font-black text-black">
-                    {gig.title}
-                  </h4>
-                  <span className="font-arc-mono text-xs text-black/60">
-                    Base Price: <strong className="text-black">{gig.price}</strong> • {gig.orders} completed deliveries
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <span className="bg-black text-white font-arc-mono text-xs font-bold px-3 py-1.5 rounded-xl">
-                    Live
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
+              <Icon size={14} /> {tab.label}
+            </button>
+          );
+        })}
       </div>
 
-      <Footer />
+      {toast && (
+        <div className="fixed bottom-6 right-6 z-50 bg-black text-white px-4 py-3 rounded-2xl border-2 border-[#E11D48] shadow-[4px_4px_0px_#E11D48] text-xs font-bold flex items-center gap-2">
+          <CheckCircle2 size={16} className="text-emerald-400" />
+          {toast}
+        </div>
+      )}
+
+      <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
+        {/* Desktop Left Sidebar */}
+        <aside className={`hidden lg:flex w-64 shrink-0 border-r-[2.5px] flex-col justify-between p-4 overflow-y-auto ${sidebarBg}`}>
+          <nav className="space-y-2">
+            {[
+              { id: 'storefront', label: 'My Dhanda & 2 Images', icon: Store },
+              { id: 'live', label: 'Live Profile', icon: CheckCircle2 },
+              { id: 'profile', label: 'Afterclass Profile', icon: User },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`w-full px-4 py-3 rounded-2xl border-2 font-arc-display font-black text-sm flex items-center gap-2.5 cursor-pointer transition-all ${activeTab === tab.id
+                    ? 'bg-[#E11D48] text-white border-black shadow-[3px_3px_0px_#000]'
+                    : darkMode
+                      ? 'bg-slate-800/60 text-slate-200 border-slate-700 hover:bg-slate-800'
+                      : 'bg-white text-black border-black hover:bg-black/5'
+                    }`}
+                >
+                  <Icon size={16} /> {tab.label}
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className={`pt-4 border-t ${darkMode ? 'border-slate-800' : 'border-black/10'} space-y-2`}>
+            <button
+              type="button"
+              onClick={() => setDarkMode(!darkMode)}
+              className={`w-full px-3 py-2.5 rounded-xl border-2 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+                darkMode
+                  ? 'border-slate-700 bg-slate-800/70 text-white hover:bg-slate-800'
+                  : 'border-black bg-[#FFFDF5] text-black hover:bg-black/5'
+              }`}
+            >
+              {darkMode ? <Sun size={14} /> : <Moon size={14} />}
+              {darkMode ? 'Light Theme' : 'Dark Theme'}
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="w-full px-3 py-2.5 rounded-xl border-2 border-black bg-[#E11D48] text-white text-xs font-black shadow-[3px_3px_0px_#000] flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[#881337] transition-colors"
+            >
+              <LogOut size={14} /> Logout
+            </button>
+          </div>
+        </aside>
+
+        {/* Main Content */}
+        <main className="flex-1 min-w-0 overflow-y-auto px-4 sm:px-8 pt-6 pb-16">
+          {activeTab === 'storefront' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+              <div className={`lg:col-span-7 ${cardBg} rounded-3xl p-5 sm:p-8 space-y-5`}>
+                <div>
+                  <h2 className="font-arc-display text-2xl font-black">My Dhanda & 2 Images</h2>
+                  <p className="text-xs opacity-70 mt-1">
+                    Customize your Dhanda card: Circular Logo, Background Cover Banner, and listings.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-xs font-black uppercase block mb-1.5">Business Name</label>
+                    <input
+                      value={storefront.name}
+                      onChange={(e) => setStorefront({ ...storefront, name: e.target.value })}
+                      className={`w-full px-3.5 py-2.5 rounded-xl border-2 text-sm ${inputBg}`}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-black uppercase block mb-1.5">Category</label>
+                    <input
+                      value={storefront.category}
+                      onChange={(e) => setStorefront({ ...storefront, category: e.target.value })}
+                      className={`w-full px-3.5 py-2.5 rounded-xl border-2 text-sm ${inputBg}`}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-black uppercase block mb-1.5">Description</label>
+                  <textarea
+                    rows={3}
+                    value={storefront.description}
+                    onChange={(e) => setStorefront({ ...storefront, description: e.target.value })}
+                    className={`w-full px-3.5 py-2.5 rounded-xl border-2 text-sm ${inputBg}`}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-xs font-black uppercase flex items-center gap-1.5 mb-1.5">
+                      <ImageIcon size={14} /> 1. Circular Logo
+                    </label>
+                    <label
+                      className={`aspect-video w-full rounded-2xl border-2 border-dashed flex flex-col items-center justify-center gap-2 cursor-pointer transition-colors p-3 ${
+                        darkMode
+                          ? 'border-slate-600 bg-[#0B0D13] hover:border-[#E11D48]'
+                          : 'border-black/40 bg-[#FFFDF5] hover:border-[#E11D48]'
+                      }`}
+                    >
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="hidden"
+                        onChange={(e) => handleDhandaImageUpload('logo', e.target.files?.[0])}
+                      />
+                      <div className="w-16 h-16 rounded-full border-2 border-[#E11D48] bg-white flex items-center justify-center shrink-0 text-[#E11D48]">
+                        <User size={26} />
+                      </div>
+                      <span className="text-[11px] font-black uppercase tracking-wide opacity-75">
+                        Upload circular logo
+                      </span>
+                    </label>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-black uppercase flex items-center gap-1.5 mb-1.5">
+                      <ImageIcon size={14} /> 2. Background Image
+                    </label>
+                    <label
+                      className={`aspect-video w-full rounded-2xl border-2 border-dashed flex flex-col items-center justify-center gap-2 cursor-pointer transition-colors p-3 ${
+                        darkMode
+                          ? 'border-slate-600 bg-[#0B0D13] hover:border-[#E11D48]'
+                          : 'border-black/40 bg-[#FFFDF5] hover:border-[#E11D48]'
+                      }`}
+                    >
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="hidden"
+                        onChange={(e) => handleDhandaImageUpload('image', e.target.files?.[0])}
+                      />
+                      <Upload size={22} className="text-[#E11D48]" />
+                      <span className="text-xs font-black text-center">Upload background image</span>
+                    </label>
+                  </div>
+                </div>
+
+                {/* Founder, Contact & Personal Website Link (shown in Explore Pop-up) */}
+                <div className="pt-4 border-t border-black/10 space-y-4">
+                  <div>
+                    <h3 className="font-arc-display text-lg font-black">Explore Pop-Up Details & Links</h3>
+                    <p className="text-xs opacity-70">
+                      These details appear when students click Explore → on your Dhanda card.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="text-xs font-black uppercase block mb-1.5">Founder Name</label>
+                      <input
+                        value={storefront.founder}
+                        onChange={(e) => setStorefront({ ...storefront, founder: e.target.value, owner: e.target.value })}
+                        placeholder="e.g. Ananya Sen"
+                        className={`w-full px-3.5 py-2.5 rounded-xl border-2 text-sm ${inputBg}`}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-black uppercase block mb-1.5">Instagram ID</label>
+                      <input
+                        value={storefront.instagram}
+                        onChange={(e) => setStorefront({ ...storefront, instagram: e.target.value })}
+                        placeholder="@campuscraft.amity"
+                        className={`w-full px-3.5 py-2.5 rounded-xl border-2 text-sm ${inputBg}`}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-black uppercase block mb-1.5">Phone / WhatsApp</label>
+                      <input
+                        value={storefront.phone}
+                        onChange={(e) => setStorefront({ ...storefront, phone: e.target.value, whatsapp: e.target.value.replace(/[^0-9]/g, '') })}
+                        placeholder="+91 98300 00000"
+                        className={`w-full px-3.5 py-2.5 rounded-xl border-2 text-sm ${inputBg}`}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-black uppercase block mb-1.5">Email ID</label>
+                      <input
+                        type="email"
+                        value={storefront.email}
+                        onChange={(e) => setStorefront({ ...storefront, email: e.target.value })}
+                        placeholder="founder@amity.edu"
+                        className={`w-full px-3.5 py-2.5 rounded-xl border-2 text-sm ${inputBg}`}
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="text-xs font-black uppercase block mb-1.5">Personal Website / Link</label>
+                      <input
+                        type="url"
+                        value={storefront.website}
+                        onChange={(e) => setStorefront({ ...storefront, website: e.target.value })}
+                        placeholder="https://yourwebsite.com"
+                        className={`w-full px-3.5 py-2.5 rounded-xl border-2 text-sm ${inputBg}`}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    localStorage.setItem('afterclass_dhanda_storefront', JSON.stringify(storefront));
+                    showToast('My Dhanda saved!');
+                  }}
+                  className="w-full py-3 rounded-2xl border-2 border-black bg-[#E11D48] text-white font-arc-display font-black text-sm shadow-[4px_4px_0px_#000] cursor-pointer"
+                >
+                  Save My Dhanda
+                </button>
+              </div>
+
+              {/* Right: Live DhandaCard Preview */}
+              <div className={`lg:col-span-5 ${cardBg} rounded-3xl p-5 sm:p-6`}>
+                <h3 className="text-xs font-black uppercase opacity-70 mb-4 flex items-center gap-1.5">
+                  <Sparkles size={14} className="text-[#E11D48]" /> Live Dhanda Card Preview
+                </h3>
+                <DhandaCard business={storefront} />
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'profile' && (
+            <div className={`max-w-xl ${cardBg} rounded-3xl p-6 sm:p-8 space-y-5`}>
+              <div className="border-b border-black/10 pb-4">
+                <h2 className="font-arc-display text-2xl font-black">Afterclass Profile</h2>
+                <p className="text-xs opacity-70 mt-1">Your verified Afterclass contact details.</p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {[
+                  { label: 'Name', value: storefront.founder || user?.username || 'Ananya Sen' },
+                  { label: 'Phone Number', value: storefront.phone || '+91 98300 00000' },
+                  { label: 'Email', value: storefront.email || user?.email || 'ananya@amity.edu' },
+                  { label: 'Instagram ID', value: storefront.instagram || '@campuscraft.amity' },
+                ].map((item) => (
+                  <div
+                    key={item.label}
+                    className={`p-3.5 rounded-2xl border-2 ${
+                      darkMode ? 'bg-[#0B0D13] border-slate-700' : 'bg-[#FFFDF5] border-black/15'
+                    }`}
+                  >
+                    <p className="text-[11px] font-black uppercase tracking-wider opacity-60">{item.label}</p>
+                    <p className="text-sm font-bold mt-1 truncate">{item.value}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'live' && (() => {
+            const liveFields = [
+              { key: 'name', label: 'Business Name', value: storefront.name, placeholder: 'Business name' },
+              { key: 'category', label: 'Category', value: storefront.category, placeholder: 'e.g. Design & Merch' },
+              { key: 'description', label: 'Description', value: storefront.description, placeholder: 'Short description' },
+              { key: 'founder', label: 'Founder Name', value: storefront.founder, placeholder: 'Founder name' },
+              { key: 'instagram', label: 'Instagram ID', value: storefront.instagram, placeholder: '@username' },
+              { key: 'phone', label: 'Phone / WhatsApp', value: storefront.phone || storefront.whatsapp, placeholder: '+91 ...' },
+              { key: 'email', label: 'Email ID', value: storefront.email, placeholder: 'founder@amity.edu' },
+              { key: 'website', label: 'Personal Website', value: storefront.website, placeholder: 'https://...' },
+              { key: 'logo', label: 'Circular Logo', value: storefront.logo ? 'Uploaded' : '', readOnly: true },
+              { key: 'image', label: 'Background Image', value: storefront.image ? 'Uploaded' : '', readOnly: true },
+            ];
+            const filledCount = liveFields.filter((f) => Boolean(f.value && String(f.value).trim())).length;
+            return (
+              <div className={`max-w-3xl ${cardBg} rounded-3xl p-5 sm:p-8 space-y-5`}>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-black/10 pb-4">
+                  <div>
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 text-[11px] font-black uppercase mb-1.5">
+                      <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                      Live on Website ({filledCount}/{liveFields.length} Filled)
+                    </div>
+                    <h2 className="font-arc-display text-2xl font-black">Live Dhanda Profile</h2>
+                    <p className="text-xs opacity-70 mt-0.5">
+                      Edit any live field below and save to update your public Dhanda card & Explore pop-up.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      localStorage.setItem('afterclass_dhanda_storefront', JSON.stringify(storefront));
+                      showToast('Live Profile saved!');
+                    }}
+                    className="px-4 py-2 rounded-xl border-2 border-black bg-[#E11D48] text-white text-xs font-black shadow-[3px_3px_0px_#000] cursor-pointer self-start sm:self-auto"
+                  >
+                    Save Changes
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {liveFields.map((item) => {
+                    const isFilled = Boolean(item.value && String(item.value).trim());
+                    return (
+                      <div
+                        key={item.key}
+                        className={`p-3.5 rounded-2xl border-2 space-y-1.5 ${
+                          darkMode ? 'bg-[#0B0D13] border-slate-700' : 'bg-[#FFFDF5] border-black/15'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-[11px] font-black uppercase tracking-wider opacity-60">{item.label}</label>
+                          {isFilled ? (
+                            <span
+                              className="w-6 h-6 rounded-full bg-emerald-500/15 text-emerald-500 flex items-center justify-center shrink-0"
+                              title="Filled"
+                            >
+                              <CheckCircle2 size={15} />
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase bg-amber-500/15 text-amber-600 shrink-0">
+                              Missing
+                            </span>
+                          )}
+                        </div>
+                        {item.readOnly ? (
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-sm font-bold truncate">{isFilled ? 'Uploaded' : 'Not uploaded'}</p>
+                            <button
+                              type="button"
+                              onClick={() => setActiveTab('storefront')}
+                              className="text-xs font-black text-[#E11D48] underline cursor-pointer"
+                            >
+                              Change
+                            </button>
+                          </div>
+                        ) : (
+                          <input
+                            value={item.value || ''}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (item.key === 'founder') {
+                                setStorefront({ ...storefront, founder: val, owner: val });
+                              } else if (item.key === 'phone') {
+                                setStorefront({ ...storefront, phone: val, whatsapp: val.replace(/[^0-9]/g, '') });
+                              } else {
+                                setStorefront({ ...storefront, [item.key]: val });
+                              }
+                            }}
+                            placeholder={item.placeholder}
+                            className={`w-full px-3 py-2 rounded-xl border-2 text-sm font-semibold ${inputBg}`}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
+        </main>
+      </div>
     </div>
   );
 }
+

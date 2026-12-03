@@ -8,8 +8,8 @@ import DiaBanner from './DiaBanner';
 export default function TopHeader() {
   const pathname = usePathname();
 
-  // Hide the public consumer header/banner on the admin panel
-  if (pathname && pathname.startsWith('/admin')) {
+  // Hide the public consumer header/banner on admin, login, club-portal, and dhanda/portal
+  if (pathname && (pathname.startsWith('/admin') || pathname.startsWith('/login') || pathname.startsWith('/club-portal') || pathname.startsWith('/dhanda/portal'))) {
     return null;
   }
 

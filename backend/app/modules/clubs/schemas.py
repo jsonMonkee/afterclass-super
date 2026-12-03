@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
 
 
 class ClubCreate(BaseModel):
@@ -25,3 +25,5 @@ class ClubUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=2000)
     tagline: str | None = Field(default=None, max_length=200)
     image: str | None = Field(default=None, max_length=2000)
+    lead: str | None = Field(default=None, min_length=2, max_length=200)
+    leadEmail: EmailStr | None = None

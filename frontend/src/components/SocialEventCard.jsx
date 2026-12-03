@@ -40,7 +40,8 @@ export default function SocialEventCard({ event }) {
   };
 
   const { day, month } = parseDate(event.date);
-  const startTime = parseTime(event.time);
+  const startTime = event.time ? event.time.split('-')[0].trim() : parseTime(event.time);
+  const accentColor = event.accentColor || '#E11D48';
 
   return (
     <div className="w-full max-w-[420px] mx-auto bg-white rounded-[32px] p-4 shadow-[0_15px_35px_rgba(0,0,0,0.08)] border border-black/10 flex flex-col justify-between font-arc-display select-none transition-all duration-300 hover:shadow-xl hover:-translate-y-1">
@@ -76,12 +77,22 @@ export default function SocialEventCard({ event }) {
         {/* Left Stacked Date Badge */}
         <div className="w-[72px] shrink-0 flex flex-col items-center">
           {/* Red Date Box */}
-          <div className="w-full bg-[#E11D48] text-white rounded-2xl py-2 flex flex-col items-center justify-center shadow-sm">
+          <div
+            className="w-full text-white rounded-2xl py-2 flex flex-col items-center justify-center shadow-sm"
+            style={{ backgroundColor: accentColor }}
+          >
             <span className="text-2xl font-black leading-none">{day}</span>
             <span className="text-[10.5px] font-bold tracking-wider mt-0.5 uppercase">{month}</span>
           </div>
           {/* Soft Red Time Pill */}
-          <div className="w-full bg-[#FFF1F2] text-[#E11D48] text-[11px] font-extrabold py-1 rounded-xl text-center mt-1 border border-[#FFE4E6]">
+          <div
+            className="w-full text-[11px] font-extrabold py-1 rounded-xl text-center mt-1 border"
+            style={{
+              backgroundColor: `${accentColor}15`,
+              color: accentColor,
+              borderColor: `${accentColor}30`,
+            }}
+          >
             {startTime}
           </div>
         </div>

@@ -83,6 +83,13 @@ def require_session(request: Request) -> dict:
     return user
 
 
+def require_superadmin(request: Request) -> dict:
+    user = require_session(request)
+    if user.get("role") != "superadmin":
+        raise HTTPException(status_code=403, detail="Superadmin access is required.")
+    return user
+
+
 def require_diagnostics_token(x_diagnostics_token: str | None = Header(default=None)) -> None:
     settings = get_settings()
     if settings.app_env.lower() == "production" or not settings.enable_db_diagnostics:
