@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import Script from 'next/script';
 import {
   Store,
   Plus,
@@ -19,39 +20,32 @@ import {
 } from 'lucide-react';
 import DhandaCard from '../../../components/DhandaCard';
 import { uploadImage } from '../../../lib/uploadImage';
+import { useApiFetch, usePortalSignOut } from '../../../components/AppProviders';
 
 export default function DhandaSellerPortal() {
   const router = useRouter();
+  const apiFetch = useApiFetch();
+  const handleLogout = usePortalSignOut();
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('storefront');
   const [darkMode, setDarkMode] = useState(false);
   const [toast, setToast] = useState('');
 
-  const [activeGigs, setActiveGigs] = useState([
-    { id: 'gig-1', title: 'Custom Campus Hoodie Print', price: '₹499', status: 'ACTIVE' },
-  ]);
+  const [activeGigs, setActiveGigs] = useState([]);
   const [newGigTitle, setNewGigTitle] = useState('');
   const [newGigPrice, setNewGigPrice] = useState('');
+  const [newGigCategory, setNewGigCategory] = useState('Assignments & Notes');
+  const [savingBusiness, setSavingBusiness] = useState(false);
+  const [promotionTier, setPromotionTier] = useState('Homepage Main Banner');
+  const [promotionCategory, setPromotionCategory] = useState('Assignments & Notes');
+  const [activePromotion, setActivePromotion] = useState(null);
+  const [promotionBusy, setPromotionBusy] = useState(false);
 
   const [storefront, setStorefront] = useState({
-    id: 'campus-craft-studio',
-    name: 'Campus Craft Studio',
-    description: 'Custom campus merchandise, notes, and student services.',
-    category: 'Design & Merch',
-    logo: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80',
-    image: 'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&w=900&q=80',
-    phone: '+91 98300 00000',
-    whatsapp: '919830000000',
-    email: 'ananya@amity.edu',
-    instagram: '@campuscraft.amity',
-    website: 'https://afterclass.com',
-    founder: 'Ananya Sen',
-    businessType: 'Student Venture',
-    priceRange: '₹199 – ₹999',
-    tagline: 'Handcrafted campus merch & student essentials',
-    verified: true,
-    owner: 'Ananya Sen',
+    id: '', name: '', description: '', category: '', logo: '', image: '', phone: '', whatsapp: '',
+    email: '', instagram: '', website: '', founder: '', businessType: '', priceRange: '', tagline: '',
+    verified: false, owner: '',
   });
 
   const showToast = (msg) => {
@@ -62,18 +56,11 @@ export default function DhandaSellerPortal() {
   const handleDhandaImageUpload = async (field, file) => {
     if (!file) return;
     try {
-      const uploadedUrl = await uploadImage(file, 'dhanda');
+      const uploadedUrl = await uploadImage(file, 'dhanda', { apiFetch });
       setStorefront((prev) => ({ ...prev, [field]: uploadedUrl }));
       showToast('Image uploaded!');
-    } catch {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          setStorefront((prev) => ({ ...prev, [field]: reader.result }));
-          showToast('Image loaded!');
-        }
-      };
-      reader.readAsDataURL(file);
+    } catch (error) {
+      showToast(error.message || 'Image upload failed.');
     }
   };
 
@@ -81,21 +68,27 @@ export default function DhandaSellerPortal() {
     let cancelled = false;
     async function loadPortal() {
       try {
-        const sessionResponse = await fetch('/api/auth/session', { cache: 'no-store' });
+        const sessionResponse = await apiFetch('/api/auth/session', { cache: 'no-store' });
         const session = await sessionResponse.json();
         if (!session.authenticated || !['dhanda_vendor', 'superadmin'].includes(session.user?.role)) {
           router.push('/login?role=dhanda_vendor');
           return;
         }
         try {
-          const response = await fetch('/api/dhanda/portal', { cache: 'no-store' });
+          const response = await apiFetch('/api/dhanda/portal', { cache: 'no-store' });
           const data = await response.json();
           if (response.ok && data.success && !cancelled) {
-            setUser({ ...session.user, businessName: data.business.business_name, email: data.business.owner_email });
+            const business = data.publicBusiness || {};
+            setUser({ ...session.user, businessName: business.name, email: business.email });
             setStorefront((prev) => ({
               ...prev,
-              name: data.business.business_name || prev.name,
-              owner: data.business.owner_name || prev.owner,
+              ...business,
+              name: business.name || '',
+              founder: business.founder || '',
+              owner: business.owner || business.founder || '',
+              logo: business.logo || '', image: business.image || '',
+              phone: business.phone || '', whatsapp: business.whatsapp || '',
+              email: business.email || '', instagram: business.instagram || '', website: business.website || '',
             }));
             setActiveGigs(
               (data.listings || []).map((item) => ({
@@ -103,8 +96,10 @@ export default function DhandaSellerPortal() {
                 title: item.title,
                 price: `₹${item.price}`,
                 status: item.status.toUpperCase(),
+                category: item.category,
               }))
             );
+            setActivePromotion((data.promotions || []).find((item) => item.status === 'active') || null);
             setLoading(false);
             return;
           }
@@ -112,7 +107,7 @@ export default function DhandaSellerPortal() {
           // Graceful fallback when Supabase is not configured locally
         }
         if (cancelled) return;
-        setUser({ ...session.user, businessName: storefront.name, email: session.user?.username || 'vendor@afterclass.com' });
+        setUser({ ...session.user, businessName: session.user?.businessName || '', email: session.user?.email || '' });
         setLoading(false);
       } catch {
         if (!cancelled) setLoading(false);
@@ -122,31 +117,91 @@ export default function DhandaSellerPortal() {
     return () => {
       cancelled = true;
     };
-  }, [router]);
+  }, [router, apiFetch]);
 
-  const handleLogout = () => {
-    localStorage.removeItem('afterclass_auth_token');
-    localStorage.removeItem('afterclass_auth_user');
-    fetch('/api/auth/logout', { method: 'POST' }).finally(() => {
-      router.push('/login');
-    });
+  const readResponse = async (response) => {
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data.success === false) throw new Error(data.detail || data.error || 'Request failed.');
+    return data;
   };
 
-  const handleAddGig = (e) => {
+  const saveBusiness = async () => {
+    setSavingBusiness(true);
+    try {
+      const data = await readResponse(await apiFetch('/api/v1/dhanda/businesses', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          businessName: storefront.name, category: storefront.category, description: storefront.description,
+          tagline: storefront.tagline, logoUrl: storefront.logo, imageUrl: storefront.image,
+          founder: storefront.founder, instagram: storefront.instagram, phone: storefront.phone,
+          whatsapp: storefront.whatsapp, email: storefront.email, website: storefront.website,
+          priceRange: storefront.priceRange,
+        }),
+      }));
+      const business = data.business || {};
+      setStorefront((prev) => ({ ...prev, ...business, name: business.name || prev.name }));
+      showToast('Dhanda profile saved.');
+    } catch (error) {
+      showToast(error.message || 'Could not save business profile.');
+    } finally {
+      setSavingBusiness(false);
+    }
+  };
+
+  const handleAddGig = async (e) => {
     e.preventDefault();
     if (!newGigTitle.trim()) return;
-    setActiveGigs((prev) => [
-      { id: `gig-${Date.now()}`, title: newGigTitle.trim(), price: newGigPrice.trim() || '₹199', status: 'ACTIVE' },
-      ...prev,
-    ]);
-    setNewGigTitle('');
-    setNewGigPrice('');
-    showToast('Listing added to your storefront!');
+    try {
+      const data = await readResponse(await apiFetch('/api/v1/dhanda/listings', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: newGigTitle.trim(), price: Number(newGigPrice) || 199, category: newGigCategory, description: storefront.description || '' }),
+      }));
+      const item = data.data;
+      setActiveGigs((prev) => [{ id: item.id, title: item.title, price: `₹${item.price}`, status: 'ACTIVE', category: item.category }, ...prev]);
+      setNewGigTitle(''); setNewGigPrice('');
+      showToast('Listing added to your storefront.');
+    } catch (error) { showToast(error.message || 'Could not add listing.'); }
   };
 
-  const handleDeleteGig = (id) => {
-    setActiveGigs((prev) => prev.filter((g) => g.id !== id));
-    showToast('Listing removed.');
+  const handleDeleteGig = async (id) => {
+    try {
+      await readResponse(await apiFetch(`/api/v1/dhanda/listings/${id}`, { method: 'DELETE' }));
+      setActiveGigs((prev) => prev.filter((g) => g.id !== id));
+      showToast('Listing removed.');
+    } catch (error) { showToast(error.message || 'Could not delete listing.'); }
+  };
+
+  const startPromotion = async () => {
+    setPromotionBusy(true);
+    try {
+      const data = await readResponse(await apiFetch('/api/v1/dhanda/promotions', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tier: promotionTier, category: promotionTier === 'Category Spotlight' ? promotionCategory : undefined, tagline: storefront.tagline, imageUrl: storefront.image }),
+      }));
+      const checkout = data.checkout;
+      if (!window.Razorpay) throw new Error('Razorpay Checkout did not load. Refresh and try again.');
+      const razorpay = new window.Razorpay({
+        key: checkout.keyId, amount: checkout.amount, currency: checkout.currency,
+        name: 'Afterclass', description: `${promotionTier} · 7 days`, order_id: checkout.orderId,
+        prefill: { name: checkout.ownerName, email: checkout.ownerEmail, contact: checkout.whatsapp },
+        handler: async (payment) => {
+          try {
+            await readResponse(await apiFetch('/api/v1/dhanda/promotions/verify', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ razorpay_order_id: payment.razorpay_order_id, razorpay_payment_id: payment.razorpay_payment_id, razorpay_signature: payment.razorpay_signature }),
+            }));
+            setActivePromotion({ tier: promotionTier, status: 'active', ends_at: new Date(Date.now() + 7 * 86400000).toISOString() });
+            showToast('Promotion payment verified and activated.');
+          } catch (error) { showToast(error.message || 'Payment verification failed.'); }
+          finally { setPromotionBusy(false); }
+        },
+        modal: { ondismiss: () => setPromotionBusy(false) },
+      });
+      razorpay.open();
+    } catch (error) {
+      showToast(error.message || 'Could not start promotion checkout.');
+      setPromotionBusy(false);
+    }
   };
 
   if (loading) {
@@ -171,6 +226,7 @@ export default function DhandaSellerPortal() {
       className={`h-screen flex flex-col overflow-hidden transition-colors ${pageBg}`}
       style={{ fontFamily: "'Inter', system-ui, -apple-system, sans-serif" }}
     >
+      <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="afterInteractive" />
       {/* Top Red Bar */}
       <header className="sticky top-0 z-30 bg-[#E11D48] text-white px-4 sm:px-6 py-3 flex items-center justify-between">
         <div className="flex items-center gap-2.5">
@@ -437,15 +493,48 @@ export default function DhandaSellerPortal() {
                   </div>
                 </div>
 
+                <section className={`rounded-2xl border-2 p-4 space-y-3 ${darkMode ? 'border-slate-700 bg-[#0B0D13]' : 'border-black/15 bg-[#FFFDF5]'}`}>
+                  <div>
+                    <h3 className="font-arc-display font-black">Listings & gigs</h3>
+                    <p className="text-xs opacity-70">Add offers to the public Dhanda listing feed.</p>
+                  </div>
+                  <form onSubmit={handleAddGig} className="grid grid-cols-1 sm:grid-cols-[1fr_170px_110px_auto] gap-2">
+                    <input value={newGigTitle} onChange={(e) => setNewGigTitle(e.target.value)} required minLength={2} placeholder="Listing title" className={`px-3 py-2 rounded-xl border-2 text-sm ${inputBg}`} />
+                    <select value={newGigCategory} onChange={(e) => setNewGigCategory(e.target.value)} className={`px-3 py-2 rounded-xl border-2 text-sm ${inputBg}`}><option>Assignments & Notes</option><option>Tech & Code</option><option>Design & Creative</option><option>Bakes & Treats</option><option>Photography & Media</option><option>Campus Services</option></select>
+                    <input type="number" min="0" value={newGigPrice} onChange={(e) => setNewGigPrice(e.target.value)} placeholder="Price ₹" className={`px-3 py-2 rounded-xl border-2 text-sm ${inputBg}`} />
+                    <button className="px-4 py-2 rounded-xl border-2 border-black bg-black text-white text-xs font-black">Add listing</button>
+                  </form>
+                  {activeGigs.length === 0 ? <p className="text-xs opacity-70">No listings yet.</p> : <div className="space-y-2">
+                    {activeGigs.map((gig) => <div key={gig.id} className="flex items-center justify-between gap-3 rounded-xl border border-black/10 p-3">
+                      <div className="min-w-0"><p className="text-sm font-bold truncate">{gig.title}</p><p className="text-xs opacity-70">{gig.category} · {gig.price}</p></div>
+                      <button type="button" onClick={() => handleDeleteGig(gig.id)} className="p-2 rounded-lg border border-black/20" aria-label={`Delete ${gig.title}`}><Trash2 size={14} /></button>
+                    </div>)}
+                  </div>}
+                </section>
+
+                <section className={`rounded-2xl border-2 p-4 space-y-3 ${darkMode ? 'border-slate-700 bg-[#0B0D13]' : 'border-black/15 bg-[#FFFDF5]'}`}>
+                  <div>
+                    <h3 className="font-arc-display font-black">Promote Storefront</h3>
+                    <p className="text-xs opacity-70">Boost your card with a seven day placement.</p>
+                  </div>
+                  {activePromotion && <p className="rounded-xl bg-emerald-100 text-emerald-900 p-3 text-xs font-bold">Active: {activePromotion.tier} · expires {new Date(activePromotion.ends_at).toLocaleDateString()}</p>}
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <select value={promotionTier} onChange={(e) => setPromotionTier(e.target.value)} className={`flex-1 px-3 py-2 rounded-xl border-2 text-sm ${inputBg}`}>
+                      <option>Homepage Main Banner</option><option>Category Spotlight</option>
+                    </select>
+                    {promotionTier === 'Category Spotlight' && <select value={promotionCategory} onChange={(e) => setPromotionCategory(e.target.value)} className={`flex-1 px-3 py-2 rounded-xl border-2 text-sm ${inputBg}`}><option>Assignments & Notes</option><option>Tech & Code</option><option>Design & Creative</option><option>Bakes & Treats</option><option>Photography & Media</option><option>Campus Services</option></select>}
+                    <span className="self-center text-xs font-black">{promotionTier === 'Homepage Main Banner' ? '₹299/wk' : '₹149/wk'}</span>
+                    <button type="button" onClick={startPromotion} disabled={promotionBusy} className="px-4 py-2 rounded-xl border-2 border-black bg-[#E11D48] text-white text-xs font-black disabled:opacity-60">{promotionBusy ? 'Opening checkout…' : 'Promote'}</button>
+                  </div>
+                </section>
+
                 <button
                   type="button"
-                  onClick={() => {
-                    localStorage.setItem('afterclass_dhanda_storefront', JSON.stringify(storefront));
-                    showToast('My Dhanda saved!');
-                  }}
-                  className="w-full py-3 rounded-2xl border-2 border-black bg-[#E11D48] text-white font-arc-display font-black text-sm shadow-[4px_4px_0px_#000] cursor-pointer"
+                  onClick={saveBusiness}
+                  disabled={savingBusiness}
+                  className="w-full py-3 rounded-2xl border-2 border-black bg-[#E11D48] text-white font-arc-display font-black text-sm shadow-[4px_4px_0px_#000] cursor-pointer disabled:opacity-60"
                 >
-                  Save My Dhanda
+                  {savingBusiness ? 'Saving…' : 'Save My Dhanda'}
                 </button>
               </div>
 
@@ -467,10 +556,10 @@ export default function DhandaSellerPortal() {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {[
-                  { label: 'Name', value: storefront.founder || user?.username || 'Ananya Sen' },
-                  { label: 'Phone Number', value: storefront.phone || '+91 98300 00000' },
-                  { label: 'Email', value: storefront.email || user?.email || 'ananya@amity.edu' },
-                  { label: 'Instagram ID', value: storefront.instagram || '@campuscraft.amity' },
+                  { label: 'Name', value: storefront.founder || user?.name || '—' },
+                  { label: 'Phone Number', value: storefront.phone || '—' },
+                  { label: 'Email', value: storefront.email || user?.email || '—' },
+                  { label: 'Instagram ID', value: storefront.instagram || '—' },
                 ].map((item) => (
                   <div
                     key={item.label}
@@ -515,13 +604,11 @@ export default function DhandaSellerPortal() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      localStorage.setItem('afterclass_dhanda_storefront', JSON.stringify(storefront));
-                      showToast('Live Profile saved!');
-                    }}
-                    className="px-4 py-2 rounded-xl border-2 border-black bg-[#E11D48] text-white text-xs font-black shadow-[3px_3px_0px_#000] cursor-pointer self-start sm:self-auto"
+                    onClick={saveBusiness}
+                    disabled={savingBusiness}
+                    className="px-4 py-2 rounded-xl border-2 border-black bg-[#E11D48] text-white text-xs font-black shadow-[3px_3px_0px_#000] cursor-pointer self-start sm:self-auto disabled:opacity-60"
                   >
-                    Save Changes
+                    {savingBusiness ? 'Saving…' : 'Save Changes'}
                   </button>
                 </div>
 

@@ -54,3 +54,8 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .pytest_cache/
+frontend/.env.example
+AGENTS.md
+backend/.env.example
+backend/afterclass.db
+AGENTS.md

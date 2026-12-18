@@ -4,6 +4,7 @@ import { AppProvider } from '../context/AppContext';
 import TopHeader from '../components/TopHeader';
 import DiaChatbot from '../components/DiaChatbot';
 import MobileBottomBarWrapper from '../components/MobileBottomBarWrapper';
+import { AppProviders } from '../components/AppProviders';
 
 export const metadata = {
   title: 'Afterclass for Amity — Beyond the Classroom',
@@ -29,7 +30,7 @@ export default function RootLayout({ children }) {
         />
       </head>
       <body suppressHydrationWarning className="bg-[#E11D48] text-[#000000] font-sans antialiased selection:bg-[#FFFDF5] selection:text-[#E11D48] min-h-screen flex flex-col">
-        <AppProvider>
+        <AppProviders><AppProvider>
           {/* Globally persistent Navbar & Meet Dia Banner */}
           <TopHeader />
           <main className="flex-1">
@@ -39,7 +40,7 @@ export default function RootLayout({ children }) {
           <DiaChatbot />
           {/* Mobile Bottom Navigation Bar (Pill + Audio/AI Circle) */}
           <MobileBottomBarWrapper />
-        </AppProvider>
+        </AppProvider></AppProviders>
       </body>
     </html>
   );

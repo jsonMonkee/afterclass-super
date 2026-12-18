@@ -18,11 +18,11 @@ export default function MobileBottomBar({ onOpenAi }) {
   ];
 
   return (
-    <div className="md:hidden fixed bottom-5 inset-x-0 z-40 flex items-center justify-center px-4 pointer-events-none">
-      <div className="flex items-center gap-2.5 pointer-events-auto">
+    <div className="md:hidden fixed inset-x-0 z-40 flex items-center justify-center px-3 pointer-events-none" style={{ bottom: 'max(12px, env(safe-area-inset-bottom))' }}>
+      <div className="flex w-full max-w-[440px] min-w-0 items-center gap-2 pointer-events-auto">
         
         {/* Main Pill Navbar */}
-        <div className="bg-[#FFFDF5] border-2 border-black rounded-full px-2 py-1.5 shadow-[4px_4px_0px_#000000] flex items-center gap-1 backdrop-blur-md">
+        <div className="bg-[#FFFDF5] border-2 border-black rounded-full px-1 py-1.5 shadow-[3px_3px_0px_#000000] grid min-w-0 flex-1 grid-cols-6 items-center backdrop-blur-md">
           {navItems.map((item) => {
             const isActive = pathname === item.href;
             const Icon = item.icon;
@@ -31,14 +31,14 @@ export default function MobileBottomBar({ onOpenAi }) {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`relative flex flex-col items-center justify-center px-3.5 py-1.5 rounded-full transition-all duration-200 select-none ${
+                className={`relative flex min-w-0 flex-col items-center justify-center px-0 py-1.5 rounded-full transition-all duration-200 select-none ${
                   isActive
                     ? 'bg-[#E11D48] text-white shadow-xs'
                     : 'text-black/75 hover:text-black hover:bg-black/5'
                 }`}
               >
                 <Icon size={18} className="stroke-[2.2]" />
-                <span className="font-arc-mono text-[9.5px] font-bold tracking-tight uppercase mt-0.5">
+                <span className="font-arc-mono text-[9px] font-bold tracking-tight uppercase mt-0.5">
                   {item.label}
                 </span>
 
@@ -54,7 +54,7 @@ export default function MobileBottomBar({ onOpenAi }) {
         <button
           onClick={onOpenAi}
           aria-label="Open AI Assistant"
-          className="w-13 h-13 rounded-full bg-black text-[#FEF08A] flex items-center justify-center border-2 border-black shadow-[4px_4px_0px_#000000] hover:scale-105 active:scale-95 transition-all cursor-pointer group"
+          className="w-11 h-11 shrink-0 rounded-full bg-black text-[#FEF08A] flex items-center justify-center border-2 border-black shadow-[3px_3px_0px_#000000] hover:scale-105 active:scale-95 transition-all cursor-pointer group"
         >
           {/* Audio waveforms + Sparkle icon matching reference */}
           <div className="flex items-center gap-0.5 group-hover:scale-110 transition-transform">

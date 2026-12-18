@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from app.core.config import get_settings
 from app.core.security import session_from_request
-from app.core.supabase import SupabaseNotConfigured, get_supabase_client
+from app.core.supabase import SupabaseNotConfigured, get_supabase_client, optional_data
 from app.modules.uploads.schemas import UploadSignRequest
 
 logger = logging.getLogger("afterclass.uploads")
@@ -30,13 +30,15 @@ def sign_upload(payload: UploadSignRequest, request: Request) -> dict:
 
     folder = "uploads"
     db = None
-    if payload.scope == "social" and user.get("role") == "superadmin":
-        folder = "socials"
+    if payload.scope in {"social", "event"} and user.get("role") == "superadmin":
+        folder = "socials" if payload.scope == "social" else "events"
+    elif payload.scope == "event" and user.get("role") == "club_lead" and user.get("clubId"):
+        folder = f"events/{user['clubId']}"
     else:
         try:
             db = get_supabase_client()
             if payload.scope == "dhanda" and user.get("role") == "dhanda_vendor" and user.get("businessId") and user.get("id"):
-                business = db.table("dhanda_businesses").select("id").eq("id", user["businessId"]).eq("auth_user_id", user["id"]).not_.is_("email_verified_at", "null").maybe_single().execute().data
+                business = optional_data(db.table("dhanda_businesses").select("id").eq("id", user["businessId"]).eq("auth_user_id", user["id"]).not_.is_("email_verified_at", "null").maybe_single().execute())
                 if not business:
                     raise HTTPException(status_code=403, detail="Verified Dhanda business account required.")
                 folder = f"dhanda/{business['id']}"
@@ -44,7 +46,7 @@ def sign_upload(payload: UploadSignRequest, request: Request) -> dict:
                 club_id = str(request.headers.get("x-club-id") or "") if user["role"] == "superadmin" else str(user.get("clubId") or "")
                 if not club_id:
                     raise HTTPException(status_code=400, detail="Club profile is missing from this session.")
-                club = db.table("clubs").select("id").eq("id", club_id).eq("campus_id", "auk").maybe_single().execute().data
+                club = optional_data(db.table("clubs").select("id").eq("id", club_id).eq("campus_id", "auk").maybe_single().execute())
                 if not club:
                     raise HTTPException(status_code=404, detail="Club profile not found.")
                 folder = f"clubs/{club['id']}"

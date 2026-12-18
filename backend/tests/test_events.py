@@ -5,7 +5,6 @@ import base64
 import hashlib
 import hmac
 import json
-import os
 import sys
 import time
 from pathlib import Path
@@ -13,9 +12,6 @@ from pathlib import Path
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
-# Set test webhook secret
-os.environ["EVENTS_WEBHOOK_SECRET"] = "afterclass-events-webhook-secret"
 
 from app.core.config import get_settings
 from app.main import app
@@ -85,16 +81,16 @@ def test_events_create_list_update_delete_flow() -> None:
     assert not any(item["id"] == event_id for item in public_before.json()["data"])
 
     # Admin list with include_pending=true sees it
-    pending_list = asyncio.run(request("GET", "/api/v1/events?include_pending=true"))
+    assert asyncio.run(request("GET", "/api/v1/events?include_pending=true")).status_code == 401
+    admin_token = signed_session({
+        "role": "superadmin", "username": "superadmin",
+        "exp": int(time.time() * 1000) + 60_000,
+    })
+    pending_list = asyncio.run(request("GET", "/api/v1/events?include_pending=true", cookies={"afterclass_session": admin_token}))
     assert pending_list.status_code == 200
     assert any(item["id"] == event_id for item in pending_list.json()["data"])
 
     # Superadmin approves event -> goes live on public list
-    admin_token = signed_session({
-        "role": "superadmin",
-        "username": "superadmin",
-        "exp": int(time.time() * 1000) + 60_000,
-    })
     approved = asyncio.run(request(
         "POST",
         f"/api/v1/events/{event_id}/approve",
@@ -144,7 +140,7 @@ def test_events_webhook_ingest() -> None:
     ok = asyncio.run(request(
         "POST",
         "/api/v1/events/webhook",
-        headers={"X-Webhook-Token": "afterclass-events-webhook-secret"},
+        headers={"X-Webhook-Token": "afterclass-pytest-events-webhook-secret"},
         json={
             "title": "Bot Event",
             "organizer": "Telegram Bot",

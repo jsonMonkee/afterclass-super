@@ -25,5 +25,7 @@ class ClubUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=2000)
     tagline: str | None = Field(default=None, max_length=200)
     image: str | None = Field(default=None, max_length=2000)
+    accentColor: str | None = Field(default=None, max_length=20)
+    avatar: str | None = Field(default=None, max_length=500)
     lead: str | None = Field(default=None, min_length=2, max_length=200)
     leadEmail: EmailStr | None = None

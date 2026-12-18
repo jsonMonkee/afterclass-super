@@ -1,8 +1,7 @@
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, HTTPException, Request, status
 
-from app.core.config import get_settings
 from app.core.security import require_session, session_from_request
 from app.modules.dhanda import repository, service
 from app.modules.dhanda.dependencies import database
@@ -44,19 +43,8 @@ def post_listing(payload: ListingCreate, request: Request) -> dict:
     if not business:
         raise HTTPException(status_code=403, detail="Your verified business account could not be found.")
     image_url = payload.imageUrl.strip() if payload.imageUrl else None
-    if image_url:
-        settings = get_settings()
-        valid_prefixes = [
-            "https://res.cloudinary.com/",
-            "https://images.unsplash.com/",
-        ]
-        if settings.supabase_url:
-            valid_prefixes.append(f"{settings.supabase_url}/storage/v1/object/public/")
-        is_valid = any(image_url.startswith(p) for p in valid_prefixes) or (
-            image_url.startswith("https://") and any(ext in image_url.lower() for ext in [".jpg", ".jpeg", ".png", ".webp", "/image/upload/"])
-        )
-        if not is_valid:
-            raise HTTPException(status_code=400, detail="Listing image must be a valid uploaded image URL.")
+    if image_url and not service.is_valid_image_url(image_url):
+        raise HTTPException(status_code=400, detail="Listing image must be a valid uploaded image URL.")
     tags = payload.tags
     if isinstance(tags, str):
         tags = [part.strip() for part in tags.split(",") if part.strip()]

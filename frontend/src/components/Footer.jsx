@@ -7,7 +7,7 @@ export default function Footer() {
   return (
     <div className="relative w-full overflow-hidden select-none">
       {/* 2. Main Footer Body: Solid Electric Red Canvas */}
-      <footer className="arc-grain-red text-white pt-16 sm:pt-28 pb-20 sm:pb-24 px-6 sm:px-16 lg:px-24 relative">
+      <footer className="arc-grain-red text-white pt-16 sm:pt-28 pb-16 sm:pb-24 px-6 sm:px-16 lg:px-24 relative">
         <div className="max-w-[88rem] mx-auto flex flex-col md:flex-row items-start md:items-end justify-between gap-12 sm:gap-16 lg:gap-24">
           
           {/* Left Navigation Matrix: PRODUCT, RESOURCES, FOLLOW */}
@@ -135,7 +135,7 @@ export default function Footer() {
               <span className="text-xs opacity-75">↗</span>
             </a>
 
-            <div className="w-full pt-1 flex justify-start md:justify-end">
+            <div className="w-full flex justify-start md:justify-end">
               <span className="font-arc-mono text-xs sm:text-[13px] font-black uppercase tracking-[0.2em] sm:tracking-[0.24em] text-white bg-white/10 px-4 py-1.5 rounded-full border border-white/20">
                 MADE WITH <span className="text-[#F43F5E]">♥</span> FOR AMITY BY AMITIANS
               </span>

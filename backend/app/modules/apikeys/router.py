@@ -58,10 +58,14 @@ def list_api_keys() -> dict:
                 if not value.startswith("enc:v1:"):
                     value = _encrypt(value)
                     conn.execute("UPDATE api_keys SET key_value = ? WHERE id = ?", (value, row["id"]))
-                plaintext = _decrypt(value)
+                try:
+                    plaintext = _decrypt(value)
+                except HTTPException:
+                    plaintext = None
                 keys.append({
                     "id": row["id"], "label": row["label"], "category": row["category"],
-                    "created_at": row["created_at"] or "", "hint": f"••••{plaintext[-4:]}" if len(plaintext) > 4 else "••••",
+                    "created_at": row["created_at"] or "", "decryptable": plaintext is not None,
+                    "hint": f"••••{plaintext[-4:]}" if plaintext and len(plaintext) > 4 else "••••",
                 })
         return {"success": True, "encrypted": True, "data": keys}
     finally:

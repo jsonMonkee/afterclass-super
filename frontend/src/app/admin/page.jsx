@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { 
   LayoutDashboard, 
@@ -45,12 +45,14 @@ import {
   AlertCircle
 } from 'lucide-react';
 
-import { campusEvents } from '../../data/amityData';
 import SocialMediaHub from '../../components/SocialMediaHub';
 import MainEventCard from '../../components/MainEventCard';
+import DhandaCard from '../../components/DhandaCard';
+import { useApiFetch, usePortalSignOut } from '../../components/AppProviders';
+import { clerkEnabled } from '../../lib/authMode';
 
-async function requestJson(path, options = {}) {
-  const response = await fetch(path, options);
+async function readJson(path, options = {}, fetcher = fetch) {
+  const response = await fetcher(path, options);
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const detail = data.detail;
@@ -73,6 +75,9 @@ function settingsFromResponse(data) {
 }
 
 export default function SuperAdminPage() {
+  const apiFetch = useApiFetch();
+  const handleLogout = usePortalSignOut();
+  const requestJson = useCallback((path, options) => readJson(path, options, apiFetch), [apiFetch]);
   // Theme State
   const [darkMode, setDarkMode] = useState(false);
 
@@ -86,7 +91,7 @@ export default function SuperAdminPage() {
   const [authChecked, setAuthChecked] = useState(false);
   const [clubs, setClubs] = useState([]);
   const [clubsError, setClubsError] = useState('');
-  const [events, setEvents] = useState(campusEvents);
+  const [events, setEvents] = useState([]);
   const [notices, setNotices] = useState([]);
   const [formsList, setFormsList] = useState([]);
   const [orders, setOrders] = useState([]);
@@ -140,24 +145,107 @@ export default function SuperAdminPage() {
   });
 
   const [submittedEvents, setSubmittedEvents] = useState([]);
-  const [clubAdmins, setClubAdmins] = useState([
-    { id: 'ca-1', name: 'Joydeep Das', club: 'Amity Fashion Club', department: 'B.Tech CSE', batch: '2023–2027', phone: '+91 98300 45120', email: 'joydeep@amity.edu', instagram: '@fashionclub.amity', status: 'Active' },
-    { id: 'ca-2', name: 'Riya Chatterjee', club: 'Cadence Music Society', department: 'BA English', batch: '2024–2027', phone: '+91 98311 22014', email: 'riya.c@amity.edu', instagram: '@cadence.amity', status: 'Active' },
-  ]);
-  const [dhandaAdmins, setDhandaAdmins] = useState([
-    { id: 'da-1', name: 'Ananya Sen', business: 'Campus Craft Studio', category: 'Design & Merch', phone: '+91 98300 00000', email: 'ananya@amity.edu', instagram: '@campuscraft.amity', website: 'https://afterclass.com', status: 'Active' },
-    { id: 'da-2', name: 'Kabir Mehta', business: 'Late Night Cravings', category: 'Food & Bakery', phone: '+91 98745 11223', email: 'kabir.m@amity.edu', instagram: '@latenight.amity', website: '', status: 'Pending' },
-  ]);
+  const [adminAccounts, setAdminAccounts] = useState([]);
+  const [onboardingApplications, setOnboardingApplications] = useState([]);
+  const [dhandaBusinesses, setDhandaBusinesses] = useState([]);
+  const [dhandaPromotions, setDhandaPromotions] = useState([]);
+  const [monitoringOverview, setMonitoringOverview] = useState(null);
+  const [monitoringLogs, setMonitoringLogs] = useState([]);
+  const [monitoringErrors, setMonitoringErrors] = useState([]);
+  const [adminFeedback, setAdminFeedback] = useState([]);
+  const [showAccountModal, setShowAccountModal] = useState(false);
+  const [accountForm, setAccountForm] = useState({ role: 'club_lead', username: '', email: '', fullName: '', phone: '', instagram: '', department: '', batch: '', clubId: '', businessName: '', category: '', website: '', applicationId: '' });
+  const [createdCredentials, setCreatedCredentials] = useState(null);
+  const [editingBusiness, setEditingBusiness] = useState(null);
+  const [editEvent, setEditEvent] = useState(null);
+  const [rejectingEvent, setRejectingEvent] = useState(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [socialDraftEvent, setSocialDraftEvent] = useState(null);
+
+  const clubAdmins = adminAccounts.filter((account) => account.role === 'club_lead').map((account) => ({ ...account, name: account.fullName || account.username, club: account.clubId || 'Club portal', phone: account.phone || '—', department: account.department || '—', batch: account.batch || '—', instagram: account.instagram || '—', status: account.status === 'active' ? 'Active' : 'Paused' }));
+  const dhandaAdmins = adminAccounts.filter((account) => account.role === 'dhanda_vendor').map((account) => ({ ...account, name: account.fullName || account.username, business: account.businessName || 'Dhanda storefront', category: account.category || '—', phone: account.phone || '—', instagram: account.instagram || '—', website: account.website || '—', status: account.status === 'active' ? 'Active' : 'Paused' }));
+
+  const refreshAccounts = async () => {
+    const [accounts, applications, businesses, promotions] = await Promise.all([
+      requestJson('/api/v1/admin/accounts'), requestJson('/api/v1/admin/onboarding'), requestJson('/api/v1/admin/dhanda/businesses'), requestJson('/api/v1/dhanda/promotions'),
+    ]);
+    setAdminAccounts(accounts.data || []);
+    setOnboardingApplications(applications.data || []);
+    setDhandaBusinesses(businesses.data || []);
+    setDhandaPromotions(promotions.banners || []);
+  };
+
+  const createAdminAccount = async (event) => {
+    event.preventDefault();
+    try {
+      const result = await requestJson('/api/v1/admin/accounts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...accountForm, provisionClerk: clerkEnabled }) });
+      setCreatedCredentials({ account: result.account, password: result.temporaryPassword });
+      setShowAccountModal(false);
+      setAccountForm({ role: 'club_lead', username: '', email: '', fullName: '', phone: '', instagram: '', department: '', batch: '', clubId: '', businessName: '', category: '', website: '', applicationId: '' });
+      await refreshAccounts();
+      showToast('Portal account created. Copy the temporary credentials now.');
+    } catch (error) { showToast(error.message); }
+  };
+
+  const setPortalAccountStatus = async (account) => {
+    const status = String(account.status).toLowerCase() === 'active' ? 'paused' : 'active';
+    try {
+      await requestJson(`/api/v1/admin/accounts/${account.id}/status`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) });
+      setAdminAccounts((items) => items.map((item) => item.id === account.id ? { ...item, status } : item));
+    } catch (error) { showToast(error.message); }
+  };
+
+  const saveEventEdit = async (event) => {
+    event.preventDefault();
+    try {
+      const result = await requestJson(`/api/v1/events/${editEvent.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(editEvent) });
+      setSubmittedEvents((items) => items.map((item) => item.id === editEvent.id ? result.data : item));
+      setEvents((items) => items.map((item) => item.id === editEvent.id ? result.data : item));
+      setEditEvent(null); showToast('Event updated.');
+    } catch (error) { showToast(error.message); }
+  };
+
+  const rejectEvent = async (event) => {
+    event.preventDefault();
+    if (!rejectingEvent) return;
+    try {
+      const result = await requestJson(`/api/v1/events/${rejectingEvent.id}/reject`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason: rejectReason }) });
+      setSubmittedEvents((items) => items.map((item) => item.id === rejectingEvent.id ? result.data : item));
+      setEvents((items) => items.filter((item) => item.id !== rejectingEvent.id));
+      setRejectingEvent(null); setRejectReason(''); showToast('Event rejected with feedback.');
+    } catch (error) { showToast(error.message); }
+  };
+
+  const updateDhandaBusiness = async (business, changes) => {
+    try {
+      const result = await requestJson(`/api/v1/admin/dhanda/businesses/${business.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(changes) });
+      setDhandaBusinesses((items) => items.map((item) => item.id === business.id ? result.business : item));
+      setEditingBusiness(null); showToast('Store updated.');
+    } catch (error) { showToast(error.message); }
+  };
+
+  const grantStorePromotion = async (business) => {
+    try {
+      await requestJson('/api/v1/admin/dhanda/promotions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ businessId: business.id, tier: 'Homepage Main Banner', days: 7 }) });
+      showToast('Seven day homepage promotion granted.');
+      const [updated, promos] = await Promise.all([requestJson('/api/v1/admin/dhanda/businesses'), requestJson('/api/v1/dhanda/promotions')]);
+      setDhandaBusinesses(updated.data || []);
+      setDhandaPromotions(promos.banners || []);
+    } catch (error) { showToast(error.message); }
+  };
 
   const approveSubmittedEvent = async (eventId) => {
     setPendingAction(`approve:${eventId}`);
     try {
       const res = await requestJson(`/api/v1/events/${eventId}/approve`, { method: 'POST' });
       setSubmittedEvents((prev) => prev.map((ev) => (ev.id === eventId ? res.data : ev)));
+      setEvents((prev) => [res.data, ...prev.filter((event) => event.id !== eventId)]);
       showToast('Event approved and is now live on the website!');
       await refreshAudit();
+      return true;
     } catch (err) {
       showToast(err.message || 'Could not approve event');
+      return false;
     } finally {
       setPendingAction('');
     }
@@ -168,6 +256,7 @@ export default function SuperAdminPage() {
     try {
       await requestJson(`/api/v1/events/${eventId}`, { method: 'DELETE' });
       setSubmittedEvents((prev) => prev.filter((ev) => ev.id !== eventId));
+      setEvents((prev) => prev.filter((event) => event.id !== eventId));
       showToast('Event removed.');
       await refreshAudit();
     } catch (err) {
@@ -213,10 +302,30 @@ export default function SuperAdminPage() {
           requestJson('/api/v1/admin/audit'),
           requestJson('/api/v1/clubs'),
           requestJson('/api/v1/events?include_pending=true'),
+          requestJson('/api/v1/admin/accounts'),
+          requestJson('/api/v1/admin/onboarding'),
+          requestJson('/api/v1/admin/dhanda/businesses'),
+          requestJson('/api/v1/dhanda/promotions'),
+          requestJson('/api/v1/admin/monitoring/overview'),
+          requestJson('/api/v1/admin/monitoring/logs?kind=activity'),
+          requestJson('/api/v1/admin/monitoring/logs?kind=errors'),
+          requestJson('/api/v1/admin/feedback'),
         ]);
         if (cancelled) return;
-        const [posts, noticesData, forms, keys, payments, settingsData, status, eventData, audit, clubsData, submittedEventsData] = results;
+        const [posts, noticesData, forms, keys, payments, settingsData, status, eventData, audit, clubsData, submittedEventsData, accountsData, onboardingData, businessesData, promotionsData, monitoringData, logsData, errorsData, feedbackData] = results;
         if (submittedEventsData?.status === 'fulfilled') setSubmittedEvents(submittedEventsData.value.data || []);
+        if (submittedEventsData?.status === 'fulfilled') {
+          const states = Object.fromEntries(((eventData.status === 'fulfilled' && eventData.value.events) || []).map((item) => [item.event_id, item]));
+          setEvents((submittedEventsData.value.data || []).filter((event) => event.status === 'approved').map((event) => ({ ...event, featured: !!(states[event.id]?.featured ?? event.featured), attendees: states[event.id]?.registrations || 0 })));
+        }
+        if (accountsData.status === 'fulfilled') setAdminAccounts(accountsData.value.data || []);
+        if (onboardingData.status === 'fulfilled') setOnboardingApplications(onboardingData.value.data || []);
+        if (businessesData.status === 'fulfilled') setDhandaBusinesses(businessesData.value.data || []);
+        if (promotionsData.status === 'fulfilled') setDhandaPromotions(promotionsData.value.banners || []);
+        if (monitoringData.status === 'fulfilled') setMonitoringOverview(monitoringData.value);
+        if (logsData.status === 'fulfilled') setMonitoringLogs(logsData.value.logs || []);
+        if (errorsData.status === 'fulfilled') setMonitoringErrors(errorsData.value.logs || []);
+        if (feedbackData.status === 'fulfilled') setAdminFeedback(feedbackData.value.data || []);
         if (posts.status === 'fulfilled') setInstagramPosts(posts.value.posts || []);
         if (noticesData.status === 'fulfilled') setNotices(noticesData.value.data || []);
         if (forms.status === 'fulfilled') setFormsList(forms.value.data || []);
@@ -230,14 +339,6 @@ export default function SuperAdminPage() {
           setSettingsConfigured(settingsData.value.data);
         }
         if (status.status === 'fulfilled') setAdminStatus(status.value);
-        if (eventData.status === 'fulfilled') {
-          const states = Object.fromEntries((eventData.value.events || []).map(item => [item.event_id, item]));
-          setEvents(campusEvents.map(event => ({
-            ...event,
-            featured: !!states[event.id]?.featured,
-            attendees: states[event.id]?.registrations || 0,
-          })));
-        }
         if (audit.status === 'fulfilled') setAuditLogs(audit.value.audit || []);
         if (clubsData.status === 'fulfilled') {
           setClubs(clubsData.value.data || []);
@@ -565,7 +666,7 @@ export default function SuperAdminPage() {
   const exportRegistrations = async (event) => {
     setPendingAction(`export:${event.id}`);
     try {
-      const response = await fetch(`/api/v1/admin/events/${event.id}/registrations.csv`);
+      const response = await apiFetch(`/api/v1/admin/events/${event.id}/registrations.csv`);
       if (!response.ok) {
         const data = await response.json().catch(() => ({}));
         throw new Error(data.error || 'RSVP export failed.');
@@ -607,7 +708,7 @@ export default function SuperAdminPage() {
 
   const query = searchQuery.trim().toLowerCase();
   const filteredClubs = clubs.filter(club => matchesSearch(`${club.name} ${club.lead} ${club.leadEmail} ${club.category}`, query));
-  const filteredEvents = events.filter(event => matchesSearch(`${event.title} ${event.club} ${event.venue}`, query));
+  const filteredEvents = events.filter(event => matchesSearch(`${event.title} ${event.organizer} ${event.location}`, query));
   const filteredNotices = notices.filter(notice => matchesSearch(`${notice.title} ${notice.category} ${notice.excerpt}`, query));
   const filteredForms = formsList.filter(form => matchesSearch(`${form.title} ${form.category}`, query));
   const filteredOrders = orders.filter(order => matchesSearch(`${order.orderId} ${order.title} ${order.user} ${order.email}`, query));
@@ -754,7 +855,8 @@ export default function SuperAdminPage() {
               { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, badge: 'Live' },
               { id: 'socials', label: 'Social Media Hub', icon: Share2 },
               { id: 'clubs', label: 'Clubs & Owners', icon: ShieldCheck, count: clubs.length },
-              { id: 'manage-admins', label: 'Manage Admin', icon: UserCheck, count: clubAdmins.length + dhandaAdmins.length },
+              { id: 'manage-admins', label: 'Manage Admin', icon: UserCheck, count: adminAccounts.length },
+              { id: 'monitoring', label: 'Pilot & Monitoring', icon: Activity, count: adminFeedback.length },
               { id: 'events', label: 'Events Management', icon: CalendarDays, count: events.length + submittedEvents.length },
               { id: 'notices', label: 'Notices Broadcast', icon: BellRing, count: notices.length },
               { id: 'forms', label: 'Google Forms', icon: FileSpreadsheet, badge: `${formsList.length} active` },
@@ -810,12 +912,7 @@ export default function SuperAdminPage() {
             <div className="pt-4 mt-4 border-t border-black/10 dark:border-white/10">
               <button
                 type="button"
-                onClick={() => {
-                  try {
-                    localStorage.removeItem('afterclass_auth_user');
-                  } catch {}
-                  window.location.href = '/login';
-                }}
+                onClick={handleLogout}
                 className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl font-black text-xs transition-all border-2 border-black bg-[#E11D48] text-white shadow-[3px_3px_0px_#000] hover:bg-[#881337] cursor-pointer"
               >
                 <LogOut className="w-4 h-4 shrink-0" />
@@ -1199,15 +1296,10 @@ export default function SuperAdminPage() {
                       <div key={ev.id} className="space-y-3">
                         <MainEventCard event={ev} />
                         <div className="flex items-center gap-2.5 max-w-[400px] mx-auto px-1">
-                          {ev.status === 'approved' ? (
-                            <span className="px-3 py-1.5 rounded-xl border-2 border-black bg-emerald-500 text-white text-[11px] font-black uppercase inline-flex items-center gap-1.5">
-                              <CheckCircle2 size={14} /> Live
-                            </span>
-                          ) : (
-                            <span className="px-3 py-1.5 rounded-xl border-2 border-black bg-[#FFF1F2] text-[#E11D48] text-[11px] font-black uppercase inline-flex items-center gap-1.5">
-                              <AlertCircle size={14} className="text-[#E11D48]" /> Pending
-                            </span>
-                          )}
+                          <span className={`px-3 py-1.5 rounded-xl border-2 border-black text-[11px] font-black uppercase inline-flex items-center gap-1.5 ${ev.status === 'approved' ? 'bg-emerald-500 text-white' : ev.status === 'rejected' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-900'}`}>
+                            {ev.status === 'approved' ? <><CheckCircle2 size={14} /> Live</> : ev.status === 'rejected' ? <><AlertCircle size={14} /> Rejected</> : <><Clock size={14} /> Pending</>}
+                          </span>
+                          <button type="button" onClick={() => setEditEvent({ id: ev.id, title: ev.title || '', description: ev.description || '', organizer: ev.organizer || '', date: ev.date || '', time: ev.time || '', location: ev.location || '', redirectUrl: ev.redirectUrl || '', image: ev.image || '', badge: ev.badge || 'CAMPUS EVENT', accentColor: ev.accentColor || '#E11D48' })} className="rounded-lg border-2 border-black px-3 py-2 text-xs font-black">Edit</button>
                           {ev.status !== 'approved' && (
                             <button
                               type="button"
@@ -1219,6 +1311,8 @@ export default function SuperAdminPage() {
                               {pendingAction === `approve:${ev.id}` ? 'Approving...' : 'Approve & Go Live'}
                             </button>
                           )}
+                          {ev.status !== 'approved' && <button type="button" onClick={async () => { if (await approveSubmittedEvent(ev.id)) setSocialDraftEvent(ev); }} className="rounded-xl border-2 border-black bg-[#7E22CE] px-3 py-2 text-xs font-black text-white">Approve & Broadcast to Socials</button>}
+                          {ev.status !== 'approved' && <button type="button" onClick={() => { setRejectingEvent(ev); setRejectReason('Needs updates before publishing.'); }} className="rounded-xl border-2 border-black bg-amber-300 px-3 py-2 text-xs font-black text-black">Reject</button>}
                           <button
                             type="button"
                             disabled={pendingAction === `delete-evt:${ev.id}`}
@@ -1230,6 +1324,7 @@ export default function SuperAdminPage() {
                             <Trash2 size={15} />
                           </button>
                         </div>
+                        {ev.status === 'rejected' && ev.rejectionReason && <p className="max-w-[400px] mx-auto text-xs font-bold text-red-700">Feedback: {ev.rejectionReason}</p>}
                       </div>
                     ))}
                   </div>
@@ -1307,10 +1402,37 @@ export default function SuperAdminPage() {
                 <div>
                   <h1 className="text-2xl font-black font-arc-display uppercase">Manage Admins</h1>
                   <p className={`text-sm ${theme.textMuted} font-medium mt-1`}>
-                    View personal contact details and manage access for Club Admins and Dhanda Admins.
+                    Provision portal accounts and manage access from live backend records.
                   </p>
                 </div>
+                <button type="button" onClick={() => { setCreatedCredentials(null); setShowAccountModal(true); }} className="inline-flex items-center justify-center gap-2 rounded-xl border-2 border-black bg-[#E11D48] px-4 py-2.5 text-sm font-black text-white"><Plus size={16} /> Create account</button>
               </div>
+
+              <section className={`${theme.cardBg} border-2 ${theme.border} rounded-2xl p-5 space-y-4`}>
+                <div><h2 className="text-lg font-black font-arc-display">Google Form Applications</h2><p className={`text-xs ${theme.textMuted}`}>Pending applications can be converted into portal accounts.</p></div>
+                {onboardingApplications.filter((application) => application.status === 'pending').length === 0 ? <p className={`text-sm ${theme.textMuted}`}>No pending applications.</p> : <div className="grid gap-3 md:grid-cols-2">
+                  {onboardingApplications.filter((application) => application.status === 'pending').map((application) => <article key={application.id} className={`${theme.subCardBg} rounded-xl border ${theme.border} p-4`}>
+                    <p className="font-black">{application.clubOrBusinessName}</p><p className="text-xs text-[#E11D48]">{application.name} · {application.applicantType} · {application.email}</p><p className={`mt-1 text-xs ${theme.textMuted}`}>{application.category} {application.department ? `· ${application.department}` : ''}</p>
+                    <button type="button" onClick={() => { const role = application.applicantType === 'club' ? 'club_lead' : 'dhanda_vendor'; setAccountForm({ role, username: application.email.split('@')[0], email: application.email, fullName: application.name, phone: application.phone || '', instagram: application.instagram || '', department: application.department || '', batch: application.batch || '', clubId: '', businessName: role === 'dhanda_vendor' ? application.clubOrBusinessName : '', category: application.category || '', website: application.website || '', applicationId: application.id }); setShowAccountModal(true); }} className="mt-3 rounded-lg border-2 border-black bg-black px-3 py-2 text-xs font-black text-white">Create account from application</button>
+                  </article>)}
+                </div>}
+              </section>
+
+              {showAccountModal && <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Create portal account"><form onSubmit={createAdminAccount} className={`max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border-2 ${theme.border} ${theme.cardBg} p-5 sm:p-7 space-y-4`}>
+                <div className="flex items-center justify-between"><h2 className="text-xl font-black">Create portal account</h2><button type="button" onClick={() => setShowAccountModal(false)} aria-label="Close" className="rounded-lg p-2"><X size={18} /></button></div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="text-xs font-bold">Role<select value={accountForm.role} onChange={(e) => setAccountForm({ ...accountForm, role: e.target.value })} className={`mt-1 w-full rounded-lg border-2 ${theme.border} p-2 text-sm ${theme.inputBg}`}><option value="club_lead">Club Leader</option><option value="dhanda_vendor">Dhanda Owner</option></select></label>
+                  <label className="text-xs font-bold">Username<input required minLength={3} value={accountForm.username} onChange={(e) => setAccountForm({ ...accountForm, username: e.target.value })} className={`mt-1 w-full rounded-lg border-2 ${theme.border} p-2 text-sm ${theme.inputBg}`} /></label>
+                  <label className="text-xs font-bold">Full name<input required value={accountForm.fullName} onChange={(e) => setAccountForm({ ...accountForm, fullName: e.target.value })} className={`mt-1 w-full rounded-lg border-2 ${theme.border} p-2 text-sm ${theme.inputBg}`} /></label>
+                  <label className="text-xs font-bold">Email<input required type="email" value={accountForm.email} onChange={(e) => setAccountForm({ ...accountForm, email: e.target.value })} className={`mt-1 w-full rounded-lg border-2 ${theme.border} p-2 text-sm ${theme.inputBg}`} /></label>
+                  <label className="text-xs font-bold">Phone<input value={accountForm.phone} onChange={(e) => setAccountForm({ ...accountForm, phone: e.target.value })} className={`mt-1 w-full rounded-lg border-2 ${theme.border} p-2 text-sm ${theme.inputBg}`} /></label>
+                  <label className="text-xs font-bold">Club ID<input value={accountForm.clubId} onChange={(e) => setAccountForm({ ...accountForm, clubId: e.target.value })} placeholder="For club leader accounts" className={`mt-1 w-full rounded-lg border-2 ${theme.border} p-2 text-sm ${theme.inputBg}`} /></label>
+                  {accountForm.role === 'dhanda_vendor' && <label className="text-xs font-bold">Business name<input required value={accountForm.businessName} onChange={(e) => setAccountForm({ ...accountForm, businessName: e.target.value })} className={`mt-1 w-full rounded-lg border-2 ${theme.border} p-2 text-sm ${theme.inputBg}`} /></label>}
+                  {accountForm.role === 'dhanda_vendor' && <label className="text-xs font-bold">Category<input value={accountForm.category} onChange={(e) => setAccountForm({ ...accountForm, category: e.target.value })} className={`mt-1 w-full rounded-lg border-2 ${theme.border} p-2 text-sm ${theme.inputBg}`} /></label>}
+                </div>
+                <button className="w-full rounded-xl border-2 border-black bg-[#E11D48] py-3 text-sm font-black text-white">Create & generate temporary password</button>
+              </form></div>}
+              {createdCredentials && <section className="rounded-2xl border-2 border-emerald-600 bg-emerald-50 p-5 text-emerald-950"><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-black">Temporary credentials</h2><p className="mt-1 text-sm">{createdCredentials.account.username} · {createdCredentials.account.email}</p><p className="font-mono text-sm">Password: {createdCredentials.password}</p><p className="mt-2 text-xs">Copy and share this one-time password with the account owner.</p></div><button type="button" onClick={() => navigator.clipboard?.writeText(`Username: ${createdCredentials.account.username}\nPassword: ${createdCredentials.password}`)} className="rounded-lg border-2 border-emerald-800 px-3 py-2 text-xs font-black">Copy credentials</button></div></section>}
 
               {/* Section 1: Club Admins */}
               <div className="space-y-4">
@@ -1340,7 +1462,7 @@ export default function SuperAdminPage() {
                         <a href={`https://wa.me/${adm.phone.replace(/[^0-9]/g, '')}`} target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-xl border-2 border-black bg-emerald-600 text-white text-xs font-black">WhatsApp</a>
                         <button
                           type="button"
-                          onClick={() => setClubAdmins((prev) => prev.map((a) => a.id === adm.id ? { ...a, status: a.status === 'Active' ? 'Paused' : 'Active' } : a))}
+                          onClick={() => setPortalAccountStatus(adm)}
                           className="ml-auto px-3 py-1.5 rounded-xl border-2 border-black bg-[#E11D48] text-white text-xs font-black cursor-pointer"
                         >
                           {adm.status === 'Active' ? 'Pause Access' : 'Activate'}
@@ -1379,7 +1501,7 @@ export default function SuperAdminPage() {
                         <a href={`https://wa.me/${adm.phone.replace(/[^0-9]/g, '')}`} target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-xl border-2 border-black bg-emerald-600 text-white text-xs font-black">WhatsApp</a>
                         <button
                           type="button"
-                          onClick={() => setDhandaAdmins((prev) => prev.map((a) => a.id === adm.id ? { ...a, status: a.status === 'Active' ? 'Paused' : 'Active' } : a))}
+                          onClick={() => setPortalAccountStatus(adm)}
                           className="ml-auto px-3 py-1.5 rounded-xl border-2 border-black bg-[#E11D48] text-white text-xs font-black cursor-pointer"
                         >
                           {adm.status === 'Active' ? 'Approve / Activate' : 'Activate'}
@@ -1389,6 +1511,42 @@ export default function SuperAdminPage() {
                   ))}
                 </div>
               </div>
+
+              <section className="space-y-4">
+                <div><h2 className="text-xl font-black font-arc-display">Dhanda Stores</h2><p className={`text-xs ${theme.textMuted}`}>Moderate public storefronts and grant promotional placements.</p></div>
+                {dhandaBusinesses.length === 0 ? <div className={`${theme.cardBg} rounded-2xl border-2 ${theme.border} p-6 text-sm ${theme.textMuted}`}>No Dhanda storefronts were returned by the backend.</div> : <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+                  {dhandaBusinesses.map((business) => <article key={business.id} className={`${theme.cardBg} rounded-2xl border-2 ${theme.border} p-4 space-y-3`}>
+                    <DhandaCard business={business} />
+                    {(() => { const promotion = dhandaPromotions.find((item) => item.businessId === business.id); return <div className="flex items-center justify-between gap-2"><span className={`rounded-full px-2.5 py-1 text-[10px] font-black uppercase ${business.status === 'active' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'}`}>{business.status || 'active'}</span><span className="text-xs font-bold">{promotion ? `${promotion.badge || promotion.tier} · active` : 'No active promotion'}</span></div>; })()}
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" onClick={() => updateDhandaBusiness(business, { status: business.status === 'paused' ? 'active' : 'paused' })} className="rounded-lg border-2 border-black bg-black px-3 py-2 text-xs font-black text-white">{business.status === 'paused' ? 'Keep Live' : 'Pause Store'}</button>
+                      <button type="button" onClick={() => setEditingBusiness({ ...business })} className="rounded-lg border-2 border-black px-3 py-2 text-xs font-black">Edit Store</button>
+                      <button type="button" onClick={() => grantStorePromotion(business)} className="rounded-lg border-2 border-black bg-[#E11D48] px-3 py-2 text-xs font-black text-white">Grant Promo</button>
+                    </div>
+                  </article>)}
+                </div>}
+              </section>
+
+              {editingBusiness && <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Edit Dhanda store"><form onSubmit={(event) => { event.preventDefault(); updateDhandaBusiness(editingBusiness, { businessName: editingBusiness.name, category: editingBusiness.category, description: editingBusiness.description, founder: editingBusiness.founder, instagram: editingBusiness.instagram, phone: editingBusiness.phone, whatsapp: editingBusiness.whatsapp, email: editingBusiness.email, website: editingBusiness.website, logoUrl: editingBusiness.logoUrl || editingBusiness.logo, imageUrl: editingBusiness.imageUrl || editingBusiness.image }); }} className={`max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border-2 ${theme.border} ${theme.cardBg} p-5 space-y-3`}>
+                <div className="flex items-center justify-between"><h2 className="text-xl font-black">Edit Dhanda Store</h2><button type="button" onClick={() => setEditingBusiness(null)} aria-label="Close" className="p-2"><X size={18} /></button></div>
+                {[['name', 'Business name'], ['category', 'Category'], ['description', 'Description'], ['founder', 'Founder'], ['instagram', 'Instagram'], ['phone', 'Phone'], ['whatsapp', 'WhatsApp'], ['email', 'Email'], ['website', 'Website']].map(([key, label]) => <label key={key} className="block text-xs font-bold">{label}<input value={editingBusiness[key] || ''} onChange={(event) => setEditingBusiness({ ...editingBusiness, [key]: event.target.value })} className={`mt-1 w-full rounded-lg border-2 ${theme.border} p-2 text-sm ${theme.inputBg}`} /></label>)}
+                <button className="w-full rounded-xl border-2 border-black bg-[#E11D48] py-3 text-sm font-black text-white">Save store changes</button>
+              </form></div>}
+            </div>
+          )}
+
+          {activeTab === 'monitoring' && (
+            <div className="space-y-6">
+              <header className={`${theme.cardBg} rounded-2xl border-2 ${theme.border} p-5`}><h1 className="text-2xl font-black font-arc-display">Pilot & Monitoring</h1><p className={`mt-1 text-sm ${theme.textMuted}`}>Portal adoption, store health, activity, and pilot feedback.</p></header>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                {Object.entries(monitoringOverview?.summary || {}).map(([label, value]) => <article key={label} className={`${theme.cardBg} rounded-xl border-2 ${theme.border} p-4`}><p className={`text-[10px] font-black uppercase ${theme.textMuted}`}>{label.replace(/([A-Z])/g, ' $1')}</p><p className="mt-2 text-2xl font-black">{value}</p></article>)}
+              </div>
+              <section className={`${theme.cardBg} rounded-2xl border-2 ${theme.border} p-5`}><h2 className="text-lg font-black">Club Pilot Scorecard</h2>
+                {(monitoringOverview?.clubPilot || []).length === 0 ? <p className={`mt-3 text-sm ${theme.textMuted}`}>No club leader activity is available yet.</p> : <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[700px] text-left text-xs"><thead><tr className="border-b"><th className="p-2">Club leader</th><th className="p-2">Last login</th><th className="p-2">Submitted</th><th className="p-2">Pending</th><th className="p-2">Approved</th><th className="p-2">Rejected</th><th className="p-2">Profile</th></tr></thead><tbody>{monitoringOverview.clubPilot.map((leader) => <tr key={leader.accountId} className="border-b border-black/10"><td className="p-2 font-bold">{leader.fullName || leader.username}</td><td className="p-2">{leader.lastLoginAt ? new Date(leader.lastLoginAt).toLocaleString() : 'Never'}</td><td className="p-2">{leader.eventsSubmitted}</td><td className="p-2">{leader.eventsPending}</td><td className="p-2">{leader.eventsApproved}</td><td className="p-2">{leader.eventsRejected}</td><td className="p-2">{leader.status}</td></tr>)}</tbody></table></div>}
+              </section>
+              <section className={`${theme.cardBg} rounded-2xl border-2 ${theme.border} p-5`}><h2 className="text-lg font-black">Dhanda Store Health</h2><div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{(monitoringOverview?.businesses || []).map((business) => { const promotion = dhandaPromotions.find((item) => item.businessId === business.id); const endsAt = promotion?.endsAt ? new Date(promotion.endsAt) : null; return <article key={business.id} className={`${theme.subCardBg} rounded-xl border ${theme.border} p-3`}><p className="font-bold">{business.business_name}</p><p className={`mt-1 text-xs ${theme.textMuted}`}>{business.status} · Updated {business.updated_at ? new Date(business.updated_at).toLocaleDateString() : '—'}</p><p className="mt-1 text-xs font-bold">{endsAt ? `${promotion.tier} · ${Math.max(0, Math.ceil((endsAt.getTime() - Date.now()) / 86400000))} days left` : 'No active promotion'}</p></article>; })}</div></section>
+              <section className={`${theme.cardBg} rounded-2xl border-2 ${theme.border} p-5`}><h2 className="text-lg font-black">Live Activity & Error Stream</h2><div className="mt-3 max-h-80 space-y-2 overflow-y-auto">{[...monitoringLogs.map((item) => ({ ...item, kind: 'activity' })), ...monitoringErrors.map((item) => ({ ...item, kind: 'error' }))].sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || ''))).slice(0, 60).map((item) => <article key={`${item.kind}-${item.id}`} className={`${theme.subCardBg} flex flex-wrap items-center justify-between gap-2 rounded-lg border ${theme.border} p-3 text-xs`}><div><span className={`mr-2 rounded px-2 py-1 font-black uppercase ${item.kind === 'error' ? 'bg-red-100 text-red-800' : 'bg-sky-100 text-sky-900'}`}>{item.kind}</span><span className="font-bold">{item.action || item.error_type || item.message}</span><span className={`ml-2 ${theme.textMuted}`}>{item.username || item.role || 'system'} · {item.path}</span></div><span className={theme.textMuted}>{item.created_at ? new Date(item.created_at).toLocaleString() : ''}</span></article>)}{monitoringLogs.length + monitoringErrors.length === 0 && <p className={`text-sm ${theme.textMuted}`}>No telemetry entries recorded yet.</p>}</div></section>
+              <section className={`${theme.cardBg} rounded-2xl border-2 ${theme.border} p-5`}><h2 className="text-lg font-black">Feedback Inbox</h2><div className="mt-3 space-y-3">{adminFeedback.length === 0 ? <p className={`text-sm ${theme.textMuted}`}>No pilot feedback yet.</p> : adminFeedback.map((item) => <article key={item.id} className={`${theme.subCardBg} rounded-xl border ${theme.border} p-4`}><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-black uppercase text-[#E11D48]">{item.category} · {item.status}</p><p className="mt-1 text-sm font-bold">{item.message}</p><p className={`mt-1 text-xs ${theme.textMuted}`}>{item.username || item.user_id} · {item.page_url || ''}</p></div><div className="flex gap-2">{['acknowledged', 'resolved'].map((status) => <button key={status} type="button" onClick={async () => { try { const result = await requestJson(`/api/v1/admin/feedback/${item.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) }); setAdminFeedback((items) => items.map((entry) => entry.id === item.id ? result.data : entry)); } catch (error) { showToast(error.message); } }} className="rounded-lg border border-black px-2.5 py-1.5 text-[10px] font-black uppercase">{status}</button>)}</div></div></article>)}</div></section>
             </div>
           )}
 
@@ -1461,6 +1619,13 @@ export default function SuperAdminPage() {
                   </div>
                 </div>
               )}
+              {editEvent && <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Edit event"><form onSubmit={saveEventEdit} className={`max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border-2 ${theme.border} ${theme.cardBg} p-5 space-y-3`}>
+                <div className="flex items-center justify-between"><h2 className="text-xl font-black">Edit event</h2><button type="button" onClick={() => setEditEvent(null)} aria-label="Close" className="p-2"><X size={18} /></button></div>
+                {['title', 'organizer', 'date', 'time', 'location', 'redirectUrl', 'image', 'badge', 'description'].map((key) => <label key={key} className="block text-xs font-bold capitalize">{key}<input value={editEvent[key] || ''} onChange={(event) => setEditEvent({ ...editEvent, [key]: event.target.value })} className={`mt-1 w-full rounded-lg border-2 ${theme.border} p-2 text-sm ${theme.inputBg}`} /></label>)}
+                <button className="w-full rounded-xl border-2 border-black bg-[#E11D48] py-3 text-sm font-black text-white">Save changes</button>
+              </form></div>}
+              {rejectingEvent && <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Reject event"><form onSubmit={rejectEvent} className={`w-full max-w-lg rounded-2xl border-2 ${theme.border} ${theme.cardBg} p-5 space-y-3`}><div className="flex items-center justify-between"><h2 className="text-xl font-black">Reject {rejectingEvent.title}</h2><button type="button" onClick={() => setRejectingEvent(null)} aria-label="Close" className="p-2"><X size={18} /></button></div><label className="block text-xs font-bold">Feedback reason<textarea required minLength={2} maxLength={500} value={rejectReason} onChange={(event) => setRejectReason(event.target.value)} className={`mt-1 w-full rounded-lg border-2 ${theme.border} p-3 text-sm ${theme.inputBg}`} rows={4} /></label><button className="w-full rounded-xl border-2 border-black bg-amber-300 py-3 text-sm font-black">Reject with feedback</button></form></div>}
+              {socialDraftEvent && <div className="fixed inset-0 z-[70] overflow-y-auto bg-black/70 p-3 sm:p-8" role="dialog" aria-modal="true" aria-label="Broadcast approved event"><div className="mx-auto max-w-6xl rounded-2xl bg-[#FFFDF5] p-3 sm:p-6"><div className="mb-4 flex items-center justify-between"><h2 className="text-xl font-black">Broadcast approved event</h2><button type="button" onClick={() => setSocialDraftEvent(null)} className="rounded-lg border-2 border-black px-3 py-2 text-sm font-black">Close</button></div><SocialMediaHub darkMode={darkMode} initialEvent={socialDraftEvent} /></div></div>}
             </div>
           )}
 
@@ -1909,6 +2074,9 @@ export default function SuperAdminPage() {
                               <Key className="w-4 h-4 text-[#E11D48]" />
                               {item.label}
                             </h3>
+                            {item.decryptable === false && (
+                              <p className="text-xs text-red-600 dark:text-red-400 mt-1">Cannot decrypt with the current encryption key. Restore the original key or re-enter this credential.</p>
+                            )}
                           </div>
                           
                           <button
@@ -1932,7 +2100,7 @@ export default function SuperAdminPage() {
                             <button
                               type="button"
                               onClick={() => toggleRevealedKey(item.id)}
-                              disabled={pendingAction === `reveal-key:${item.id}`}
+                              disabled={item.decryptable === false || pendingAction === `reveal-key:${item.id}`}
                               className={`p-1.5 rounded-lg border ${theme.border} ${theme.cardBg} hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors disabled:opacity-50`}
                               title={isRevealed ? "Hide Secret" : "Reveal Secret"}
                             >
@@ -1941,6 +2109,7 @@ export default function SuperAdminPage() {
                             <button
                               type="button"
                               onClick={() => copyToClipboard(item)}
+                              disabled={item.decryptable === false}
                               className="p-1.5 rounded-lg border-2 border-black bg-[#E11D48] text-white hover:bg-[#881337] transition-colors shadow-[1px_1px_0_0_#000]"
                               title="Copy to clipboard"
                             >

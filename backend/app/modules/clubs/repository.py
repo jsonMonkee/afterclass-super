@@ -1,6 +1,7 @@
 from uuid import uuid4
 
 from supabase import Client
+from app.core.supabase import optional_data
 
 
 def list_clubs(client: Client, campus_id: str) -> list[dict]:
@@ -36,7 +37,7 @@ def update_club(client: Client, campus_id: str, club_id: str, changes: dict) -> 
         .maybe_single()
         .execute()
     )
-    return result.data
+    return optional_data(result)
 
 
 def delete_club(client: Client, campus_id: str, club_id: str) -> bool:

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { 
   Users, 
@@ -8,7 +8,6 @@ import {
   Sparkles,
   Compass
 } from 'lucide-react';
-import { campusClubs } from '../../data/amityData';
 import { useApp } from '../../context/AppContext';
 import Footer from '../../components/Footer';
 import OptionWheel from '../../components/OptionWheel';
@@ -17,24 +16,31 @@ import PhoneClubCard from '../../components/PhoneClubCard';
 
 export default function ClubsPage() {
   const { followedClubs, toggleFollow, searchQuery } = useApp();
+  const [campusClubs, setCampusClubs] = useState([]);
+  const [clubsLoading, setClubsLoading] = useState(true);
+  const [clubsError, setClubsError] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
-  const [wheelSelectedClub, setWheelSelectedClub] = useState(campusClubs[0]);
+  const [wheelSelectedClub, setWheelSelectedClub] = useState(null);
 
-  const categories = [
-    'All', 
-    'Coding and technology', 
-    'Music', 
-    'Entrepreneurship', 
-    'Dance and performing arts', 
-    'Photography and media', 
-    'Social impact and volunteering'
-  ];
+  useEffect(() => {
+    fetch('/api/v1/clubs', { cache: 'no-store' })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.detail || 'Could not load clubs.');
+        setCampusClubs(data.data || []);
+        setWheelSelectedClub(data.data?.[0] || null);
+      })
+      .catch((error) => setClubsError(error.message))
+      .finally(() => setClubsLoading(false));
+  }, []);
+
+  const categories = ['All', ...new Set(campusClubs.map((club) => club.category).filter(Boolean))];
 
   const clubNames = campusClubs.map(c => c.name);
 
   // Dynamic aesthetic themes per club type
   const getClubTheme = (club) => {
-    switch (club.id) {
+    switch (club?.id) {
       case 'cadence': // Music: Vibrant purple/violet
         return {
           bgClass: 'bg-[#FAF5FF] border-purple-200/80 shadow-[0_30px_70px_rgba(147,51,234,0.12)]',
@@ -102,8 +108,8 @@ export default function ClubsPage() {
     const matchesCat = selectedCategory === 'All' || club.category === selectedCategory;
     const matchesQuery = !searchQuery || 
                          club.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-                         club.tagline.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                         club.openRoles.toLowerCase().includes(searchQuery.toLowerCase());
+                         (club.tagline || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+                         (club.openRoles || '').toLowerCase().includes(searchQuery.toLowerCase());
     return matchesCat && matchesQuery;
   });
 
@@ -128,7 +134,7 @@ export default function ClubsPage() {
 
           {/* Interactive 3D Fanned Club Deck */}
           <div className="w-full flex items-center justify-center py-2 overflow-visible">
-            <ClubHeroDeck clubs={campusClubs} />
+            {!clubsLoading && campusClubs.length > 0 && <ClubHeroDeck clubs={campusClubs} />}
           </div>
         </div>
 
@@ -178,7 +184,7 @@ export default function ClubsPage() {
             </div>
 
             {/* Right 5 cols: Live Selected Club Preview Card (Dynamic theme per club) */}
-            {(() => {
+            {wheelSelectedClub ? (() => {
               const theme = getClubTheme(wheelSelectedClub);
               return (
                 <div className={`lg:col-span-5 ${theme.bgClass} rounded-[38px] p-7 sm:p-8 border relative overflow-hidden flex flex-col justify-between min-h-[380px] font-arc-display transition-all duration-500 hover:shadow-2xl hover:-translate-y-1`}>
@@ -241,7 +247,7 @@ export default function ClubsPage() {
                   </div>
                 </div>
               );
-            })()}
+            })() : <div className="lg:col-span-5 rounded-3xl bg-white p-8 text-center text-sm text-neutral-600">{clubsLoading ? 'Loading club directory…' : 'Club previews will appear here when clubs are available.'}</div>}
 
           </div>
 
@@ -281,7 +287,10 @@ export default function ClubsPage() {
 
           {/* Clubs Grid: Wider 2-column on desktop / spacious card layout */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-8">
-            {filteredClubs.map(club => {
+            {clubsLoading ? <div className="col-span-full grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{[1, 2, 3].map((item) => <div key={item} className="h-72 animate-pulse rounded-3xl bg-neutral-100" />)}</div>
+              : clubsError ? <p role="alert" className="col-span-full rounded-xl bg-white p-5 text-sm text-red-700">{clubsError}</p>
+                : filteredClubs.length === 0 ? <p className="col-span-full rounded-xl bg-white p-8 text-center text-sm text-neutral-600">No clubs found in the directory yet.</p>
+                  : filteredClubs.map(club => {
               const isFollowed = followedClubs.has(club.id);
 
               return (

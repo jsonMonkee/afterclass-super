@@ -211,7 +211,7 @@ vec4 sampleEnv(vec2 uv) {
   vec2 w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0;
   vec2 w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
   vec2 w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0;
-  vec3 w3 = f3 / 6.0;
+  vec2 w3 = f3 / 6.0;
   vec2 g0 = w0 + w1;
   vec2 g1 = w2 + w3;
   vec2 c0 = (i + 0.5 + w1 / g0 - 1.0) / uEnvSize;

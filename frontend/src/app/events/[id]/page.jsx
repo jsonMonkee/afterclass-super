@@ -1,6 +1,7 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { 
   Calendar, 
@@ -11,7 +12,7 @@ import {
   CheckCircle,
   Sparkles
 } from 'lucide-react';
-import { campusEvents } from '../../../data/amityData';
+import { apiFetch } from '../../../lib/api/client';
 import { useApp } from '../../../context/AppContext';
 import Footer from '../../../components/Footer';
 
@@ -19,10 +20,22 @@ export default function EventDetailPage() {
   const params = useParams();
   const router = useRouter();
   const { savedItems, toggleSave } = useApp();
+  const [event, setEvent] = useState(null);
+  const [loading, setLoading] = useState(true);
 
   const eventId = params?.id;
-  const event = campusEvents.find(e => e.id === eventId) || campusEvents[0];
-  const isSaved = savedItems.has(event.id);
+  useEffect(() => {
+    apiFetch('/events', { cache: 'no-store' })
+      .then((response) => response.ok ? response.json() : null)
+      .then((data) => setEvent((data?.data || []).find((item) => item.id === eventId && item.status === 'approved') || null))
+      .catch(() => setEvent(null))
+      .finally(() => setLoading(false));
+  }, [eventId]);
+
+  const isSaved = event ? savedItems.has(event.id) : false;
+
+  if (loading) return <main className="min-h-screen bg-[#FFFDF5] p-10 text-center font-bold">Loading event…</main>;
+  if (!event) return <main className="min-h-screen bg-[#FFFDF5] p-10 text-center"><p className="font-bold">Event not found.</p><Link href="/events" className="mt-3 inline-block text-[#E11D48] underline">Back to events</Link></main>;
 
   const handleRegister = () => {
     alert(`Registration Confirmed for ${event.title}! Your digital student QR ticket has been synced to your Amity profile.`);
@@ -81,7 +94,7 @@ export default function EventDetailPage() {
               <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
                 <div className="flex items-center gap-2 text-xs font-arc-mono font-bold text-[#E11D48] uppercase tracking-wider">
                   <CheckCircle size={15} />
-                  <span>Organized by {event.club}</span>
+                  <span>Organized by {event.organizer}</span>
                 </div>
                 <span className="font-arc-mono text-xs font-bold text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200">
                   ● {event.status}
@@ -103,7 +116,7 @@ export default function EventDetailPage() {
                 <div className="flex items-center gap-3 text-[#000000]">
                   <MapPin size={18} className="text-[#E11D48]" />
                   <div>
-                    <span className="block font-bold">{event.venue}</span>
+                  <span className="block font-bold">{event.location}</span>
                     <span className="text-[#71717A] text-[11px]">Amity University Kolkata</span>
                   </div>
                 </div>

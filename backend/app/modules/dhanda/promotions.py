@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -6,12 +7,13 @@ from fastapi.responses import JSONResponse
 
 from app.core.config import get_settings
 from app.core.security import session_from_request
-from app.core.supabase import SupabaseNotConfigured, get_supabase_client
+from app.core.supabase import SupabaseNotConfigured, get_supabase_client, optional_data
 from app.integrations import razorpay
 from app.modules.dhanda import repository, service
 from app.modules.dhanda.schemas import PromotionCreate, PromotionVerify
 
 router = APIRouter(prefix="/dhanda/promotions", tags=["dhanda promotions"])
+logger = logging.getLogger(__name__)
 
 
 def _db():
@@ -34,6 +36,7 @@ def get_promotions() -> dict:
     except HTTPException:
         raise
     except Exception as exc:
+        logger.exception("Could not load sponsored promotions from Supabase")
         raise HTTPException(status_code=502, detail="Could not load sponsored promotions.") from exc
 
 
@@ -43,7 +46,7 @@ def create_promotion(payload: PromotionCreate, request: Request) -> JSONResponse
     if not user or user.get("role") != "dhanda_vendor" or not user.get("businessId") or not user.get("id"):
         raise HTTPException(status_code=401, detail="Verify your business email before booking a promotion.")
     db = _db()
-    if not razorpay.is_configured() and not razorpay.is_test_fallback_enabled():
+    if not razorpay.is_configured():
         raise HTTPException(status_code=503, detail="Razorpay checkout is not configured yet. Your verified business account is ready; please try again after payment setup.")
     tier = payload.tier
     pricing = service.PRICES.get(tier)
@@ -57,18 +60,8 @@ def create_promotion(payload: PromotionCreate, request: Request) -> JSONResponse
         raise HTTPException(status_code=403, detail="Verified business account not found.")
     image_url = payload.imageUrl.strip() if payload.imageUrl else business.get("image_url")
     settings = get_settings()
-    if image_url:
-        valid_prefixes = [
-            "https://res.cloudinary.com/",
-            "https://images.unsplash.com/",
-        ]
-        if settings.supabase_url:
-            valid_prefixes.append(f"{settings.supabase_url}/storage/v1/object/public/")
-        is_valid_image = any(image_url.startswith(p) for p in valid_prefixes) or (
-            image_url.startswith("https://") and any(ext in image_url.lower() for ext in [".jpg", ".jpeg", ".png", ".webp", "/image/upload/"])
-        )
-        if not is_valid_image:
-            raise HTTPException(status_code=400, detail="Promotion image must be a valid uploaded image URL.")
+    if image_url and not service.is_valid_image_url(image_url):
+        raise HTTPException(status_code=400, detail="Promotion image must be a valid uploaded image URL.")
     promo_id = str(uuid4())
     now = datetime.now(timezone.utc)
     try:
@@ -115,7 +108,7 @@ def verify_promotion_payment(payload: PromotionVerify, request: Request) -> dict
     if not razorpay.verify_checkout_signature(payload.razorpay_order_id, payload.razorpay_payment_id, payload.razorpay_signature):
         raise HTTPException(status_code=400, detail="Payment signature could not be verified.")
     try:
-        promotion = db.table("dhanda_promotions").select("id,amount_paise,status,razorpay_payment_id").eq("razorpay_order_id", payload.razorpay_order_id).eq("business_id", user["businessId"]).maybe_single().execute().data
+        promotion = optional_data(db.table("dhanda_promotions").select("id,amount_paise,status,razorpay_payment_id").eq("razorpay_order_id", payload.razorpay_order_id).eq("business_id", user["businessId"]).maybe_single().execute())
         if not promotion:
             raise HTTPException(status_code=404, detail="Promotion order not found.")
         if promotion["status"] == "active" and promotion.get("razorpay_payment_id") == payload.razorpay_payment_id:
@@ -123,15 +116,14 @@ def verify_promotion_payment(payload: PromotionVerify, request: Request) -> dict
         if promotion["status"] != "pending_payment":
             raise HTTPException(status_code=409, detail="This promotion order is no longer payable.")
         payment = razorpay.fetch_payment(payload.razorpay_payment_id)
-        is_test_order = payload.razorpay_order_id.startswith("order_test_")
-        if not is_test_order and (payment.get("order_id") != payload.razorpay_order_id or payment.get("status") != "captured" or payment.get("amount") != promotion["amount_paise"] or payment.get("currency") != "INR"):
+        if payment.get("order_id") != payload.razorpay_order_id or payment.get("status") != "captured" or payment.get("amount") != promotion["amount_paise"] or payment.get("currency") != "INR":
             raise HTTPException(status_code=409, detail="Payment is not captured for this promotion order.")
         now = datetime.now(timezone.utc)
-        result = db.table("dhanda_promotions").update({
+        result = optional_data(db.table("dhanda_promotions").update({
             "status": "active", "razorpay_payment_id": payload.razorpay_payment_id,
             "starts_at": now.isoformat(), "ends_at": (now + timedelta(days=7)).isoformat(),
             "updated_at": now.isoformat(),
-        }).eq("id", promotion["id"]).eq("status", "pending_payment").select("id").maybe_single().execute().data
+        }).eq("id", promotion["id"]).eq("status", "pending_payment").select("id").maybe_single().execute())
         if not result:
             raise HTTPException(status_code=409, detail="Promotion status changed during payment verification.")
         return {"success": True, "message": "Payment verified. Your promotion is live for seven days."}
@@ -147,7 +139,7 @@ def delete_promotion(promotion_id: str, request: Request) -> dict:
     if not user:
         raise HTTPException(status_code=401, detail="Please sign in.")
     db = _db()
-    promo = db.table("dhanda_promotions").select("*").eq("id", promotion_id).maybe_single().execute().data
+    promo = optional_data(db.table("dhanda_promotions").select("*").eq("id", promotion_id).maybe_single().execute())
     if not promo:
         raise HTTPException(status_code=404, detail="Promotion not found.")
     is_superadmin = user.get("role") == "superadmin"

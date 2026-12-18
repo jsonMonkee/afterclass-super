@@ -2,7 +2,27 @@
 
 import React, { useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { SignIn, useUser } from '@clerk/nextjs';
 import { Users, Store, Terminal, ArrowRight, Lock, UserCheck, ShieldCheck } from 'lucide-react';
+import { useEffect } from 'react';
+import { clerkEnabled } from '../../lib/authMode';
+
+function ClerkRoleSignIn() {
+  const router = useRouter();
+  const { isLoaded, isSignedIn, user } = useUser();
+  const roleRoutes = { superadmin: '/admin', club_lead: '/club-portal', dhanda_vendor: '/dhanda/portal' };
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    const role = user?.publicMetadata?.role;
+    if (roleRoutes[role]) router.replace(roleRoutes[role]);
+  }, [isLoaded, isSignedIn, user, router]);
+
+  if (isLoaded && isSignedIn && !roleRoutes[user?.publicMetadata?.role]) {
+    return <p role="alert" className="rounded-xl border-2 border-white bg-black/30 p-4 text-sm font-bold">This account has no Afterclass portal role. Ask a Super Admin to provision your access.</p>;
+  }
+  return <div className="mx-auto w-full max-w-md rounded-2xl bg-white p-4 text-black shadow-[5px_5px_0_#000]"><p className="mb-4 text-center text-xs font-black uppercase tracking-widest text-[#E11D48]">Portal sign in</p><SignIn withSignUp={false} fallbackRedirectUrl="/login" appearance={{ elements: { card: 'shadow-none', footer: 'hidden' } }} /></div>;
+}
 
 function LoginFormContent() {
   const router = useRouter();
@@ -40,10 +60,11 @@ function LoginFormContent() {
   ];
 
   const defaultProfile = quickRoles.find((r) => r.id === initialRole) || quickRoles[0];
+  const enableDemoAccounts = process.env.NEXT_PUBLIC_ENABLE_DEMO_ACCOUNTS === 'true';
 
   const [selectedRole, setSelectedRole] = useState(defaultProfile.id);
-  const [username, setUsername] = useState(defaultProfile.user);
-  const [password, setPassword] = useState(defaultProfile.pass);
+  const [username, setUsername] = useState(enableDemoAccounts ? defaultProfile.user : '');
+  const [password, setPassword] = useState(enableDemoAccounts ? defaultProfile.pass : '');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -127,6 +148,7 @@ function LoginFormContent() {
         />
         <div className="lg:hidden absolute inset-0 bg-black/45 backdrop-blur-[1px]" />
         <div className="relative z-10 w-full max-w-md">
+          {clerkEnabled ? <ClerkRoleSignIn /> : <>
           <div className="mb-8">
             <span className="font-arc-mono text-[11px] font-black uppercase tracking-widest text-white/80">
               Portal Authentication
@@ -138,7 +160,7 @@ function LoginFormContent() {
           </div>
 
           {/* Predefined Profiles */}
-          <div className="grid grid-cols-3 gap-2.5 mb-6">
+          {enableDemoAccounts && <div className="grid grid-cols-3 gap-2.5 mb-6">
             {quickRoles.map((role) => {
               const active = selectedRole === role.id;
               return (
@@ -157,7 +179,7 @@ function LoginFormContent() {
                 </button>
               );
             })}
-          </div>
+          </div>}
 
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
@@ -201,6 +223,7 @@ function LoginFormContent() {
               <ArrowRight size={18} />
             </button>
           </form>
+          </>}
         </div>
       </div>
     </div>

@@ -7,7 +7,7 @@ from pydantic import BaseModel, field_validator
 from app.core.audit import record_audit
 from app.core.config import get_settings
 from app.core.security import require_superadmin
-from app.core.supabase import get_supabase_auth_client, get_supabase_client
+from app.core.supabase import get_supabase_client
 
 router = APIRouter(prefix="/settings", tags=["System Settings"])
 ENV_PATH = Path(__file__).resolve().parents[3] / ".env"
@@ -91,8 +91,11 @@ def update_system_settings(payload: SettingsPayload):
     temporary = ENV_PATH.with_suffix(".env.tmp")
     temporary.write_text("\n".join(lines) + "\n", encoding="utf-8")
     temporary.replace(ENV_PATH)
-    get_settings.cache_clear()
+    active_settings = get_settings()
+    for field in ENV_FIELDS:
+        env_key = ENV_FIELDS[field]
+        if hasattr(active_settings, field):
+            setattr(active_settings, field, updates[env_key] or None)
     get_supabase_client.cache_clear()
-    get_supabase_auth_client.cache_clear()
     record_audit(actor="superadmin", action="Updated system settings", category="Settings")
     return {"success": True, "message": "Settings saved to backend .env."}

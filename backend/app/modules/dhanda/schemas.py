@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -18,8 +20,33 @@ class ListingCreate(BaseModel):
 
 
 class BusinessUpdate(BaseModel):
+    businessName: str | None = Field(default=None, min_length=2, max_length=120)
+    category: str | None = Field(default=None, max_length=80)
+    description: str | None = Field(default=None, max_length=1500)
+    tagline: str | None = Field(default=None, max_length=240)
+    logoUrl: str | None = Field(default=None, max_length=2000)
+    imageUrl: str | None = Field(default=None, max_length=2000)
+    founder: str | None = Field(default=None, min_length=2, max_length=100)
+    phone: str | None = Field(default=None, max_length=30)
+    whatsapp: str | None = Field(default=None, max_length=30)
+    email: str | None = Field(default=None, max_length=254)
+    instagram: str | None = Field(default=None, max_length=100)
+    website: str | None = Field(default=None, max_length=500)
+    priceRange: str | None = Field(default=None, max_length=60)
+
+
+class AdminBusinessUpdate(BusinessUpdate):
+    status: Literal["active", "paused"] | None = None
+
+
+class AdminPromotionGrant(BaseModel):
+    businessId: str = Field(min_length=1, max_length=80)
+    tier: Literal["Homepage Main Banner", "Category Spotlight"] = "Homepage Main Banner"
+    category: str | None = Field(default=None, max_length=80)
+    days: int = Field(default=7, ge=1, le=90)
     tagline: str | None = Field(default=None, max_length=240)
     imageUrl: str | None = Field(default=None, max_length=2000)
+    discountCode: str | None = Field(default=None, max_length=40)
 
 
 class BusinessRegistration(BaseModel):

@@ -41,26 +41,28 @@ export default function DiaChatbot() {
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
 
-  if (pathname && (pathname.startsWith('/admin') || pathname.startsWith('/login') || pathname.startsWith('/club-portal') || pathname.startsWith('/dhanda/portal'))) {
-    return null;
-  }
+  const hidden = Boolean(pathname && (pathname.startsWith('/admin') || pathname.startsWith('/login') || pathname.startsWith('/club-portal') || pathname.startsWith('/dhanda/portal')));
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !hidden) {
       scrollToBottom();
-      setTimeout(() => inputRef.current?.focus(), 150);
+      const timer = setTimeout(() => inputRef.current?.focus(), 150);
+      return () => clearTimeout(timer);
     }
-  }, [isOpen, messages, isTyping]);
+  }, [isOpen, messages, isTyping, hidden]);
 
   useEffect(() => {
+    if (hidden) return;
     const handleTrigger = () => setIsOpen(true);
     window.addEventListener('open-dia-chatbot', handleTrigger);
     return () => window.removeEventListener('open-dia-chatbot', handleTrigger);
-  }, []);
+  }, [hidden]);
+
+  if (hidden) return null;
 
   const handleSend = (textToSend) => {
     const query = (textToSend || inputVal).trim();

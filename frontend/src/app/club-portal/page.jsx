@@ -22,9 +22,12 @@ import {
   Save,
   Phone,
   Image,
+  MessageCircle,
+  X,
 } from 'lucide-react';
 import MainEventCard from '../../components/MainEventCard';
 import PhoneClubCard from '../../components/PhoneClubCard';
+import { useApiFetch, usePortalSignOut } from '../../components/AppProviders';
 
 const COLOR_SWATCHES = [
   { name: 'Crimson Red', hex: '#E11D48' },
@@ -39,11 +42,17 @@ const CLUB_TAGS = ['Tech', 'Food', 'Music', 'Theatre', 'Startup', 'Media', 'Spor
 
 export default function ClubLeaderPortal() {
   const router = useRouter();
+  const apiFetch = useApiFetch();
+  const handleLogout = usePortalSignOut();
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('events');
   const [darkMode, setDarkMode] = useState(false);
   const [toast, setToast] = useState('');
+  const [showFeedback, setShowFeedback] = useState(false);
+  const [feedbackCategory, setFeedbackCategory] = useState('bug');
+  const [feedbackMessage, setFeedbackMessage] = useState('');
+  const [showOnboarding, setShowOnboarding] = useState(true);
 
   // Events state
   const [events, setEvents] = useState([]);
@@ -79,18 +88,11 @@ export default function ClubLeaderPortal() {
     if (!file) return;
     setUploadingImage(true);
     try {
-      const uploadedUrl = await uploadImage(file, 'event');
+      const uploadedUrl = await uploadImage(file, 'event', { apiFetch });
       setEventForm((prev) => ({ ...prev, image: uploadedUrl }));
       showToast('Event image uploaded!');
-    } catch {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          setEventForm((prev) => ({ ...prev, image: reader.result }));
-          showToast('Image loaded for preview!');
-        }
-      };
-      reader.readAsDataURL(file);
+    } catch (error) {
+      showToast(error.message || 'Image upload failed.');
     } finally {
       setUploadingImage(false);
     }
@@ -122,7 +124,7 @@ export default function ClubLeaderPortal() {
     let cancelled = false;
     async function init() {
       try {
-        const res = await fetch('/api/auth/session', { cache: 'no-store' });
+        const res = await apiFetch('/api/auth/session', { cache: 'no-store' });
         const session = await res.json();
         if (!session.authenticated || !['club_lead', 'superadmin'].includes(session.user?.role)) {
           router.push('/login?role=club_lead');
@@ -135,10 +137,32 @@ export default function ClubLeaderPortal() {
           organizer: session.user.clubId === 'turing-club' ? 'Amity Fashion Club' : (session.user.clubId || session.user.username || 'Amity Fashion Club'),
         }));
 
-        const evtRes = await fetch('/api/events', { cache: 'no-store' });
+        const [evtRes, clubsRes] = await Promise.all([
+          apiFetch('/api/v1/events/mine', { cache: 'no-store' }),
+          apiFetch('/api/v1/clubs', { cache: 'no-store' }),
+        ]);
         if (evtRes.ok) {
           const evtData = await evtRes.json();
           if (!cancelled) setEvents(evtData.data || []);
+        }
+        if (clubsRes.ok && session.user.clubId) {
+          const clubData = await clubsRes.json();
+          const club = (clubData.data || []).find((item) => item.id === session.user.clubId);
+          if (!cancelled && club) {
+            setClubForm((prev) => ({
+              ...prev,
+              id: club.id,
+              name: club.name || '',
+              tagline: club.tagline || '',
+              description: club.description || '',
+              category: club.category || '',
+              openRoles: club.openRoles || '',
+              recruitmentStatus: club.recruitmentStatus || 'OPEN',
+              avatar: club.avatar || '⚡',
+              image: club.image || '',
+              accentColor: club.accentColor || '#E11D48',
+            }));
+          }
         }
         setLoading(false);
       } catch {
@@ -149,15 +173,15 @@ export default function ClubLeaderPortal() {
     return () => {
       cancelled = true;
     };
-  }, [router]);
+  }, [router, apiFetch]);
 
   const handleEventSubmit = async (e) => {
     e.preventDefault();
     setSubmittingEvent(true);
     try {
-      const url = editingEventId ? `/api/events/${editingEventId}` : '/api/events';
+      const url = editingEventId ? `/api/v1/events/${editingEventId}` : '/api/v1/events';
       const method = editingEventId ? 'PATCH' : 'POST';
-      const res = await fetch(url, {
+      const res = await apiFetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(eventForm),
@@ -170,7 +194,7 @@ export default function ClubLeaderPortal() {
         showToast('Event updated!');
       } else {
         setEvents((prev) => [data.data, ...prev]);
-        showToast('Event published to the main portal!');
+        showToast('Event submitted! Waiting for Super Admin approval.');
       }
       setEventForm((prev) => ({
         ...prev,
@@ -187,7 +211,7 @@ export default function ClubLeaderPortal() {
 
   const handleDeleteEvent = async (eventId) => {
     try {
-      const res = await fetch(`/api/events/${eventId}`, { method: 'DELETE' });
+      const res = await apiFetch(`/api/v1/events/${eventId}`, { method: 'DELETE' });
       if (res.ok) {
         setEvents((prev) => prev.filter((ev) => ev.id !== eventId));
         showToast('Event deleted.');
@@ -201,7 +225,7 @@ export default function ClubLeaderPortal() {
     e.preventDefault();
     setSavingClub(true);
     try {
-      const res = await fetch('/api/clubs', {
+      const res = await apiFetch('/api/v1/clubs', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -212,6 +236,8 @@ export default function ClubLeaderPortal() {
           category: clubForm.category,
           openRoles: clubForm.openRoles,
           recruitmentStatus: clubForm.recruitmentStatus,
+          accentColor: clubForm.accentColor,
+          avatar: clubForm.avatar,
         }),
       });
       if (!res.ok) {
@@ -226,8 +252,14 @@ export default function ClubLeaderPortal() {
     }
   };
 
-  const handleLogout = () => {
-    fetch('/api/auth/logout', { method: 'POST' }).finally(() => router.push('/login'));
+  const submitFeedback = async (event) => {
+    event.preventDefault();
+    try {
+      const response = await apiFetch('/api/v1/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ category: feedbackCategory, message: feedbackMessage, pageUrl: window.location.pathname }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'Could not send feedback.');
+      setFeedbackMessage(''); setShowFeedback(false); showToast('Feedback sent to the pilot team.');
+    } catch (error) { showToast(error.message); }
   };
 
   if (loading) {
@@ -256,6 +288,7 @@ export default function ClubLeaderPortal() {
           </span>
         </div>
         <div className="flex items-center gap-2">
+          <button type="button" onClick={() => setShowFeedback(true)} className="inline-flex items-center gap-1.5 rounded-xl border border-white/50 bg-black/20 px-3 py-2 text-xs font-black text-white"><MessageCircle size={15} /> Report issue</button>
           <button
             type="button"
             onClick={() => setDarkMode(!darkMode)}
@@ -395,6 +428,7 @@ export default function ClubLeaderPortal() {
       )}
 
       <main className="flex-1 min-w-0 overflow-y-auto px-4 sm:px-8 pt-6 pb-28 lg:pb-16">
+        {showOnboarding && <div className="mb-5 flex flex-col gap-3 rounded-2xl border-2 border-black bg-white p-4 shadow-[3px_3px_0_#000] sm:flex-row sm:items-center sm:justify-between"><div><p className="text-xs font-black uppercase tracking-wider text-[#E11D48]">Club Leader quick start</p><p className="mt-1 text-sm font-bold">1. Complete your club card → 2. Submit your first event → 3. Track Super Admin approval.</p></div><button type="button" onClick={() => setShowOnboarding(false)} className="self-start rounded-lg border border-black px-2 py-1 text-xs font-bold sm:self-auto">Dismiss</button></div>}
 
         {activeTab === 'events' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -694,11 +728,11 @@ export default function ClubLeaderPortal() {
                 />
               </div>
 
-              {/* Published Events */}
+              {/* Submitted Events */}
               <div className={`${cardBg} rounded-3xl p-5 sm:p-6`}>
-                <h3 className="font-arc-display text-lg font-black mb-3">Published Events ({events.length})</h3>
+                <h3 className="font-arc-display text-lg font-black mb-3">My Event Submissions ({events.length})</h3>
                 {events.length === 0 ? (
-                  <p className="font-sans text-xs opacity-70">No events published yet. Submit the form to publish one!</p>
+                  <p className="font-sans text-xs opacity-70">No event submissions yet. Submit an event for review.</p>
         ) : (
                   <div className="space-y-3 max-h-[320px] overflow-y-auto pr-1">
                     {events.map((ev) => (
@@ -711,6 +745,10 @@ export default function ClubLeaderPortal() {
                           <p className="font-sans text-[11px] opacity-70 truncate">
                             {ev.date} • {ev.location}
                           </p>
+                          <span className={`inline-flex mt-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${ev.status === 'approved' ? 'bg-emerald-100 text-emerald-800' : ev.status === 'rejected' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-900'}`}>
+                            {ev.status === 'approved' ? 'Live' : ev.status === 'rejected' ? 'Rejected' : 'Pending'}
+                          </span>
+                          {ev.status === 'rejected' && ev.rejectionReason && <p className="text-[11px] text-red-700 mt-1">Feedback: {ev.rejectionReason}</p>}
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
@@ -926,14 +964,17 @@ export default function ClubLeaderPortal() {
         ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {events.map((ev) => (
-                    <div key={ev.id} className="p-4 rounded-2xl border-2 border-black/15 flex items-center justify-between gap-3">
+                    <div key={ev.id}>
+                    <div className="p-4 rounded-2xl border-2 border-black/15 flex items-center justify-between gap-3">
                       <div className="min-w-0">
                         <p className="font-arc-display font-black text-base truncate">{ev.title}</p>
                         <p className="font-sans text-xs opacity-70 truncate">{ev.date} · {ev.location}</p>
                       </div>
-                      <span className="px-2.5 py-1 rounded-full bg-[#E11D48]/10 text-[#E11D48] font-sans text-[11px] font-black shrink-0">
-                        Published
+                      <span className={`px-2.5 py-1 rounded-full font-sans text-[11px] font-black shrink-0 ${ev.status === 'approved' ? 'bg-emerald-100 text-emerald-800' : ev.status === 'rejected' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-900'}`}>
+                        {ev.status === 'approved' ? 'Live' : ev.status === 'rejected' ? 'Rejected' : 'Pending'}
                       </span>
+                    </div>
+                    {ev.status === 'rejected' && ev.rejectionReason && <p className="mt-2 text-xs font-bold text-red-700">Feedback: {ev.rejectionReason}</p>}
                     </div>
                   ))}
                 </div>
@@ -1046,6 +1087,7 @@ export default function ClubLeaderPortal() {
           </div>
         )}
       </main>
+      {showFeedback && <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Report an issue"><form onSubmit={submitFeedback} className="w-full max-w-lg rounded-2xl border-2 border-black bg-white p-5 text-black shadow-[5px_5px_0_#000] space-y-4"><div className="flex items-center justify-between"><h2 className="text-xl font-black">Report issue / feedback</h2><button type="button" onClick={() => setShowFeedback(false)} aria-label="Close" className="rounded-lg p-2"><X size={18} /></button></div><label className="block text-xs font-black uppercase">Category<select value={feedbackCategory} onChange={(event) => setFeedbackCategory(event.target.value)} className="mt-1 w-full rounded-lg border-2 border-black p-2 text-sm"><option value="bug">Bug</option><option value="ux">Usability</option><option value="feature">Feature idea</option><option value="access">Access issue</option></select></label><label className="block text-xs font-black uppercase">What happened?<textarea required minLength={4} maxLength={2000} rows={5} value={feedbackMessage} onChange={(event) => setFeedbackMessage(event.target.value)} className="mt-1 w-full rounded-lg border-2 border-black p-3 text-sm" /></label><button className="w-full rounded-xl border-2 border-black bg-[#E11D48] py-3 text-sm font-black text-white">Send feedback</button></form></div>}
       </div>
     </div>
   );

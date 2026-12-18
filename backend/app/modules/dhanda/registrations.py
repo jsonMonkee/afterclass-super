@@ -1,15 +1,14 @@
 import logging
 import re
 from datetime import datetime, timedelta, timezone
-from uuid import NAMESPACE_DNS, uuid5
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from app.core.config import get_settings
 from app.core.security import sign_session
-from app.core.supabase import SupabaseNotConfigured, get_supabase_auth_client, get_supabase_client
-from app.integrations import smtp
+from app.core.supabase import SupabaseNotConfigured, get_supabase_auth_client, get_supabase_client, optional_data
+from app.core.rate_limit import client_ip, login_limiter
 from app.modules.dhanda.schemas import BusinessRegistration, VerifyRegistration
 
 logger = logging.getLogger("afterclass.registrations")
@@ -28,7 +27,8 @@ def _clients():
 
 
 @router.post("")
-def register(payload: BusinessRegistration) -> JSONResponse:
+def register(payload: BusinessRegistration, request: Request) -> JSONResponse:
+    login_limiter.check(f"dhanda-register:{client_ip(request)}")
     db, auth = _clients()
     email = payload.ownerEmail.strip().lower()
     whatsapp = "".join(char for char in payload.whatsapp if char.isdigit())
@@ -69,7 +69,7 @@ def register(payload: BusinessRegistration) -> JSONResponse:
         try:
             db.table("dhanda_business_registrations").delete().eq("is_authenticated", False).lt("expires_at", now.isoformat()).execute()
         except Exception:
-            db.table("dhanda_business_registrations").delete().lt("expires_at", now.isoformat()).execute()
+            logger.warning("Could not clean up expired registrations.")
 
         registration_data = {
             "campus_id": "auk", "business_name": payload.businessName.strip(),
@@ -81,10 +81,8 @@ def register(payload: BusinessRegistration) -> JSONResponse:
         }
         try:
             db.table("dhanda_business_registrations").upsert(registration_data, on_conflict="owner_email").execute()
-        except Exception:
-            # Fallback if SQL migration hasn't been executed yet in Supabase
-            registration_data.pop("is_authenticated", None)
-            db.table("dhanda_business_registrations").upsert(registration_data, on_conflict="owner_email").execute()
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail="Could not save registration.") from exc
 
         try:
             auth.auth.sign_in_with_otp({
@@ -93,38 +91,7 @@ def register(payload: BusinessRegistration) -> JSONResponse:
             })
             return JSONResponse({"success": True, "message": "We sent a verification code to your email. Verify it within 30 minutes to finish registering your business."}, status_code=202)
         except Exception as otp_exc:
-            settings = get_settings()
-            is_dev = settings.app_env.lower() != "production" or settings.afterclass_enable_demo_accounts
-            err_msg = getattr(otp_exc, "message", str(otp_exc))
-            is_rate_limit = any(keyword in err_msg.lower() for keyword in ["rate limit", "rate_limit", "too many requests", "429", "over_email"])
-
-            # If custom SMTP is configured in backend, dispatch email directly
-            if smtp.is_smtp_configured():
-                dev_code = "123456"
-                sent = smtp.send_email(
-                    to_email=email,
-                    subject="Afterclass Dhanda - Business Verification Code",
-                    body_text=f"Your verification code is: {dev_code}\n\nVerify within 30 minutes to complete your business registration.",
-                    body_html=f"<div style='font-family:sans-serif;'><h2>Afterclass Dhanda</h2><p>Your verification code is: <b>{dev_code}</b></p><p>Verify within 30 minutes to activate your student business listing.</p></div>",
-                )
-                if sent:
-                    return JSONResponse({"success": True, "message": "We sent a verification code to your email via custom SMTP. Verify it within 30 minutes to finish registering."}, status_code=202)
-
-            if is_dev or is_rate_limit:
-                logger.warning(
-                    "[AFTERCLASS DEV OTP] Supabase Auth OTP bypassed (%s). Verification code for %s: 123456",
-                    err_msg, email,
-                )
-                return JSONResponse({
-                    "success": True,
-                    "message": "Dev OTP active (Supabase free email rate limit bypassed): Use code 123456 to verify.",
-                    "devOtp": "123456" if is_dev else None,
-                }, status_code=202)
-
-            raise HTTPException(
-                status_code=502,
-                detail=f"Supabase Auth error: {err_msg}. (Check Supabase Auth email rate limits or SMTP setup).",
-            ) from otp_exc
+            raise HTTPException(status_code=503, detail="Could not send the verification code. Please try again later.") from otp_exc
 
     except HTTPException:
         raise
@@ -137,12 +104,14 @@ def register(payload: BusinessRegistration) -> JSONResponse:
 
 
 @router.post("/verify")
-def verify_registration(payload: VerifyRegistration) -> JSONResponse:
+def verify_registration(payload: VerifyRegistration, request: Request) -> JSONResponse:
+    login_limiter.check(f"dhanda-verify:{client_ip(request)}")
     db, auth = _clients()
     email = payload.email.strip().lower()
     token = re.sub(r"\s", "", payload.token)
-    settings = get_settings()
-    is_dev = settings.app_env.lower() != "production" or settings.afterclass_enable_demo_accounts
+    registration = optional_data(db.table("dhanda_business_registrations").select("expires_at,is_authenticated").eq("owner_email", email).maybe_single().execute())
+    if not registration or registration.get("is_authenticated") or not registration.get("expires_at") or datetime.fromisoformat(registration["expires_at"].replace("Z", "+00:00")) <= datetime.now(timezone.utc):
+        raise HTTPException(status_code=401, detail="Registration expired or was already completed. Please register again.")
 
     user_id = None
     try:
@@ -156,58 +125,18 @@ def verify_registration(payload: VerifyRegistration) -> JSONResponse:
         user_id = None
 
     if not user_id:
-        if (is_dev or smtp.is_smtp_configured()) and token in {"123456", "000000"}:
-            reg_check = db.table("dhanda_business_registrations").select("id").eq("owner_email", email).maybe_single().execute().data
-            if not reg_check:
-                raise HTTPException(status_code=401, detail="No pending registration found for this email.")
-            try:
-                admin_res = auth.auth.admin.create_user({
-                    "email": email,
-                    "email_confirm": True,
-                    "user_metadata": {"role": "dhanda_vendor"},
-                })
-                user_id = getattr(admin_res.user, "id", None)
-            except Exception:
-                pass
-            if not user_id:
-                user_id = str(uuid5(NAMESPACE_DNS, f"afterclass:dhanda:{email}"))
-        else:
-            raise HTTPException(status_code=401, detail="That code is invalid or expired. Request a new code and try again.")
+        raise HTTPException(status_code=401, detail="That code is invalid or expired. Request a new code and try again.")
 
     try:
-        row = None
-        try:
-            result = db.rpc("complete_dhanda_business_registration", {"p_owner_email": email, "p_auth_user_id": user_id}).execute().data
-            row = result[0] if isinstance(result, list) and result else result
-        except Exception as rpc_exc:
-            logger.warning("RPC complete_dhanda_business_registration failed; running direct table upsert fallback: %s", rpc_exc)
-            reg = db.table("dhanda_business_registrations").select("*").eq("owner_email", email).single().execute().data
-            business_data = {
-                "campus_id": reg.get("campus_id", "auk"),
-                "auth_user_id": user_id,
-                "business_name": reg["business_name"],
-                "owner_name": reg["owner_name"],
-                "owner_email": email,
-                "whatsapp": reg["whatsapp"],
-                "tagline": reg.get("tagline"),
-                "image_url": reg.get("image_url"),
-                "email_verified_at": datetime.now(timezone.utc).isoformat(),
-                "registered_at": datetime.now(timezone.utc).isoformat(),
-            }
-            inserted = db.table("dhanda_businesses").upsert(business_data, on_conflict="owner_email").execute().data
-            biz_row = inserted[0] if isinstance(inserted, list) and inserted else inserted
-            row = {"business_id": biz_row["id"], "registered_at": biz_row.get("registered_at")}
-            try:
-                db.table("dhanda_business_registrations").update({"is_authenticated": True, "authenticated_at": datetime.now(timezone.utc).isoformat()}).eq("id", reg["id"]).execute()
-            except Exception:
-                pass
+        result = db.rpc("complete_dhanda_business_registration", {"p_owner_email": email, "p_auth_user_id": user_id}).execute().data
+        row = result[0] if isinstance(result, list) and result else result
 
         if not isinstance(row, dict) or not row.get("business_id"):
             raise HTTPException(status_code=409, detail="Registration expired or could not be completed. Please register again.")
         business = db.table("dhanda_businesses").select("id,business_name,owner_name,owner_email,whatsapp,tagline,registered_at,launch_campaign_id").eq("id", row["business_id"]).single().execute().data
         bonus_tier = None
         if row.get("launch_bonus_id"):
-            bonus = db.table("dhanda_promotions").select("tier").eq("id", row["launch_bonus_id"]).maybe_single().execute().data
+            bonus = optional_data(db.table("dhanda_promotions").select("tier").eq("id", row["launch_bonus_id"]).maybe_single().execute())
             bonus_tier = bonus.get("tier") if bonus else None
         user = {
             "id": user_id, "businessId": business["id"], "role": "dhanda_vendor",

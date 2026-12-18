@@ -3,7 +3,7 @@ from supabase import Client
 from uuid import UUID
 
 from app.core.security import require_diagnostics_token
-from app.core.supabase import SupabaseNotConfigured, get_supabase_client
+from app.core.supabase import SupabaseNotConfigured, get_supabase_client, optional_data
 from app.modules.diagnostics.schemas import DbCheckCreate
 
 router = APIRouter(
@@ -51,9 +51,10 @@ def read_db_record(record_id: UUID) -> dict:
             .maybe_single()
             .execute()
         )
-        if not result.data:
+        data = optional_data(result)
+        if not data:
             raise HTTPException(status_code=404, detail="Record not found.")
-        return {"success": True, "data": result.data}
+        return {"success": True, "data": data}
     except HTTPException:
         raise
     except Exception as exc:

@@ -11,7 +11,6 @@ import {
   Sparkles,
   ArrowUpRight
 } from 'lucide-react';
-import { campusClubs, campusEvents } from '../../../data/amityData';
 import { useApp } from '../../../context/AppContext';
 import Footer from '../../../components/Footer';
 
@@ -19,20 +18,28 @@ export default function ClubDetailPage() {
   const params = useParams();
   const router = useRouter();
   const { followedClubs, toggleFollow } = useApp();
-  const [clubs, setClubs] = useState(campusClubs);
+  const [clubs, setClubs] = useState([]);
+  const [clubEvents, setClubEvents] = useState([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    apiFetch('/clubs')
-      .then(response => response.ok ? response.json() : null)
-      .then(data => { if (data?.success && Array.isArray(data.data) && data.data.length) setClubs(data.data); })
-      .catch(() => {});
+    Promise.all([apiFetch('/clubs'), apiFetch('/events')])
+      .then(async ([clubsResponse, eventsResponse]) => {
+        const [clubsData, eventsData] = await Promise.all([clubsResponse.json(), eventsResponse.json()]);
+        if (clubsResponse.ok) setClubs(clubsData.data || []);
+        if (eventsResponse.ok) setClubEvents((eventsData.data || []).filter((event) => event.status === 'approved'));
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
   }, []);
 
   const clubId = params?.id;
-  const club = clubs.find(c => c.id === clubId) || clubs[0];
-  const isFollowed = followedClubs.has(club.id);
+  const club = clubs.find(c => c.id === clubId);
+  const isFollowed = club ? followedClubs.has(club.id) : false;
+  const eventsForClub = clubEvents.filter((event) => event.clubId === club?.id || (event.organizer || '').toLowerCase().includes((club?.name || '').toLowerCase().split(' ')[0]));
 
-  const clubEvents = campusEvents.filter(e => e.clubId === club.id || e.club.toLowerCase().includes(club.name.toLowerCase().split(' ')[0]));
+  if (loading) return <main className="min-h-screen bg-[#FFFDF5] p-10 text-center font-bold">Loading club…</main>;
+  if (!club) return <main className="min-h-screen bg-[#FFFDF5] p-10 text-center"><p className="font-bold">Club not found.</p><Link href="/clubs" className="mt-3 inline-block text-[#E11D48] underline">Back to clubs</Link></main>;
 
   return (
     <div className="bg-[#E11D48] min-h-screen text-[#000000] flex flex-col font-sans select-none selection:bg-[#FFFDF5] selection:text-[#E11D48]">
@@ -128,9 +135,9 @@ export default function ClubDetailPage() {
               Events by {club.name}
             </h2>
 
-            {clubEvents.length > 0 ? (
+            {eventsForClub.length > 0 ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                {clubEvents.map(event => (
+                {eventsForClub.map(event => (
                   <Link 
                     key={event.id}
                     href={`/events/${event.id}`}

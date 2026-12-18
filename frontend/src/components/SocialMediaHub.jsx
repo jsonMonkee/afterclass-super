@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 
 import { uploadImage } from '../lib/uploadImage';
+import { useApiFetch } from './AppProviders';
 
 const TEXT_PLATFORMS = [
   { id: 'twitter', label: 'X / Twitter', short: 'X', icon: AtSign, limit: 280, accent: 'bg-[#111111] text-white' },
@@ -93,7 +94,8 @@ function formatDate(value) {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-export default function SocialMediaHub({ darkMode }) {
+export default function SocialMediaHub({ darkMode, initialEvent = null }) {
+  const apiFetch = useApiFetch();
   const [capabilities, setCapabilities] = useState(null);
   const [metrics, setMetrics] = useState({});
   const [publications, setPublications] = useState([]);
@@ -111,6 +113,9 @@ export default function SocialMediaHub({ darkMode }) {
   const [instagramCaption, setInstagramCaption] = useState('');
   const [imageFile, setImageFile] = useState(null);
   const [imagePreview, setImagePreview] = useState('');
+  const [remoteImageUrl, setRemoteImageUrl] = useState('');
+  const [syncingInstagram, setSyncingInstagram] = useState(false);
+  const [syncError, setSyncError] = useState('');
   const [instagramBusy, setInstagramBusy] = useState(false);
   const [instagramError, setInstagramError] = useState('');
   const [instagramResult, setInstagramResult] = useState(null);
@@ -132,10 +137,10 @@ export default function SocialMediaHub({ darkMode }) {
   };
 
   const loadHistory = useCallback(async () => {
-    const response = await fetch('/api/v1/socials/publications', { cache: 'no-store' });
+    const response = await apiFetch('/api/v1/socials/publications', { cache: 'no-store' });
     const data = await readResponse(response);
     if (data.success) setPublications(data.publications || []);
-  }, []);
+  }, [apiFetch]);
 
   const loadHub = useCallback(async (quiet = false) => {
     if (quiet) setRefreshing(true);
@@ -143,9 +148,9 @@ export default function SocialMediaHub({ darkMode }) {
     setLoadError('');
     try {
       const [capabilityResponse, metricResponse, sessionResponse] = await Promise.all([
-        fetch('/api/v1/socials/capabilities', { cache: 'no-store' }),
-        fetch('/api/v1/socials/metrics', { cache: 'no-store' }),
-        fetch('/api/auth/session', { cache: 'no-store' }),
+        apiFetch('/api/v1/socials/capabilities', { cache: 'no-store' }),
+        apiFetch('/api/v1/socials/metrics', { cache: 'no-store' }),
+        apiFetch('/api/auth/session', { cache: 'no-store' }),
       ]);
       const [capabilityData, metricData, sessionData] = await Promise.all([
         readResponse(capabilityResponse),
@@ -163,11 +168,20 @@ export default function SocialMediaHub({ darkMode }) {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [loadHistory]);
+  }, [loadHistory, apiFetch]);
 
   useEffect(() => {
     loadHub();
   }, [loadHub]);
+
+  useEffect(() => {
+    if (!initialEvent) return;
+    const caption = `${initialEvent.title} · ${initialEvent.date} · ${initialEvent.location}`;
+    setText(caption);
+    setInstagramCaption(caption);
+    setRemoteImageUrl(initialEvent.image || '');
+    setSelected(['twitter', 'threads', 'linkedin']);
+  }, [initialEvent?.id]);
 
   useEffect(() => {
     if (!imageFile) {
@@ -201,7 +215,7 @@ export default function SocialMediaHub({ darkMode }) {
     }
     setPublishing(true);
     try {
-      const response = await fetch('/api/v1/socials/publish', {
+      const response = await apiFetch('/api/v1/socials/publish', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -248,11 +262,11 @@ export default function SocialMediaHub({ darkMode }) {
     event.preventDefault();
     setInstagramError('');
     setInstagramResult(null);
-    if (!imageFile) return setInstagramError('Choose an image for Instagram.');
+    if (!imageFile && !remoteImageUrl) return setInstagramError('Choose an image for Instagram.');
     setInstagramBusy(true);
     try {
-      const imageUrl = await uploadImage(imageFile, 'social');
-      const response = await fetch('/api/v1/socials/instagram/publish', {
+      const imageUrl = imageFile ? await uploadImage(imageFile, 'social', { apiFetch }) : remoteImageUrl;
+      const response = await apiFetch('/api/v1/socials/instagram/publish', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ caption: instagramCaption.trim(), image_url: imageUrl, client_request_id: crypto.randomUUID() }),
@@ -261,6 +275,7 @@ export default function SocialMediaHub({ darkMode }) {
       setInstagramResult(data);
       if (data.status === 'success') {
         setImageFile(null);
+        setRemoteImageUrl('');
         setInstagramCaption('');
         if (imageInputRef.current) imageInputRef.current.value = '';
       }
@@ -270,6 +285,17 @@ export default function SocialMediaHub({ darkMode }) {
     } finally {
       setInstagramBusy(false);
     }
+  };
+
+  const syncInstagramPosts = async () => {
+    setSyncingInstagram(true); setSyncError('');
+    try {
+      const response = await apiFetch('/api/v1/socials/posts/sync', { method: 'POST' });
+      const data = await readResponse(response);
+      if (Array.isArray(data.posts)) setPublications(data.posts);
+      else if (Array.isArray(data.data)) setPublications(data.data);
+    } catch (error) { setSyncError(error.message || 'Instagram sync is not available.'); }
+    finally { setSyncingInstagram(false); }
   };
 
   const renderResult = (result, compact = false) => {
@@ -441,10 +467,10 @@ export default function SocialMediaHub({ darkMode }) {
         <div className="grid lg:grid-cols-2">
           <div className="p-5 sm:p-6 min-w-0">
             <input ref={imageInputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={selectImage} className="sr-only" id="instagram-image" />
-            {imagePreview ? (
+            {(imagePreview || remoteImageUrl) ? (
               <div className="relative rounded-xl overflow-hidden border-2 ${theme.border} bg-neutral-100 aspect-square max-h-96">
-                <img src={imagePreview} alt="Instagram post preview" className="w-full h-full object-cover" />
-                <button type="button" onClick={() => { setImageFile(null); if (imageInputRef.current) imageInputRef.current.value = ''; }} aria-label="Remove selected image" className="absolute top-3 right-3 min-h-11 min-w-11 p-3 rounded-xl bg-white text-black border-2 border-black shadow-[2px_2px_0_0_#000]"><Trash2 className="w-5 h-5" /></button>
+                <img src={imagePreview || remoteImageUrl} alt="Instagram post preview" className="w-full h-full object-cover" />
+                <button type="button" onClick={() => { setImageFile(null); setRemoteImageUrl(''); if (imageInputRef.current) imageInputRef.current.value = ''; }} aria-label="Remove selected image" className="absolute top-3 right-3 min-h-11 min-w-11 p-3 rounded-xl bg-white text-black border-2 border-black shadow-[2px_2px_0_0_#000]"><Trash2 className="w-5 h-5" /></button>
               </div>
             ) : (
               <label htmlFor="instagram-image" className={`min-h-64 sm:min-h-80 border-2 border-dashed ${theme.border} rounded-xl ${theme.subtle} flex flex-col items-center justify-center text-center p-6 cursor-pointer`}>
@@ -466,7 +492,7 @@ export default function SocialMediaHub({ darkMode }) {
       </form>
 
       <section className={`${theme.card} border-2 ${theme.border} rounded-2xl overflow-hidden`}>
-        <div className="p-5 sm:p-6 border-b-2 ${theme.line} flex items-center justify-between gap-3"><div><h2 className="text-xl font-black font-arc-display uppercase">Publication history</h2><p className={`text-sm ${theme.muted} mt-1`}>Saved publishing results across all platforms.</p></div><Clock3 className={`w-6 h-6 shrink-0 ${theme.muted}`} /></div>
+        <div className="p-5 sm:p-6 border-b-2 ${theme.line} flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-black font-arc-display uppercase">Publication history</h2><p className={`text-sm ${theme.muted} mt-1`}>Saved publishing results across all platforms.</p>{syncError && <p role="alert" className="mt-2 text-xs font-bold text-red-600">{syncError}</p>}</div><div className="flex items-center gap-2"><button type="button" onClick={syncInstagramPosts} disabled={syncingInstagram} className="inline-flex items-center gap-2 rounded-lg border-2 border-black px-3 py-2 text-xs font-black disabled:opacity-60"><RefreshCw className={`h-4 w-4 ${syncingInstagram ? 'animate-spin' : ''}`} />{syncingInstagram ? 'Syncing…' : 'Sync Instagram Posts'}</button><Clock3 className={`w-6 h-6 shrink-0 ${theme.muted}`} /></div></div>
         {publications.length === 0 ? (
           <div className="p-8 text-center"><Send className={`w-8 h-8 mx-auto mb-3 ${theme.muted}`} /><p className={`font-bold ${theme.text}`}>No publications yet.</p><p className={`text-sm ${theme.muted} mt-1`}>Your test and live publish results will appear here.</p></div>
         ) : (

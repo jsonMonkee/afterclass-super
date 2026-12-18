@@ -3,15 +3,12 @@ import base64
 import hashlib
 import hmac
 import json
-import os
 import time
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 
 from httpx import ASGITransport, AsyncClient
-
-os.environ["APP_ENV"] = "development"
 
 from app.core.config import get_settings
 from app.main import app
@@ -376,14 +373,14 @@ def test_register_validates_email_and_phone(monkeypatch) -> None:
     assert "Invalid email address" in bad_email.json()["error"]
 
 
-def test_razorpay_fallback_in_development(monkeypatch) -> None:
+def test_razorpay_rejects_fake_payments_without_credentials(monkeypatch) -> None:
     from app.integrations import razorpay
+    import pytest
     monkeypatch.setattr(razorpay, "is_configured", lambda: False)
-    assert razorpay.is_test_fallback_enabled() is True
-    order = razorpay.create_order(amount=29900, receipt="test_rcpt_123", notes={"test": True})
-    assert order["is_test_mode"] is True
-    assert order["id"].startswith("order_test_")
-    assert razorpay.verify_checkout_signature(order["id"], "pay_test_123", "dummy_sig") is True
+    monkeypatch.setattr(razorpay, "get_settings", lambda: SimpleNamespace(razorpay_key_secret=None))
+    with pytest.raises(razorpay.RazorpayNotConfigured):
+        razorpay.create_order(amount=29900, receipt="test_rcpt_123", notes={})
+    assert razorpay.verify_checkout_signature("order_test_123", "pay_test_123", "dummy_sig") is False
 
 
 def test_smtp_module_helpers(monkeypatch) -> None:
@@ -400,16 +397,14 @@ def test_upload_sign_with_mock_or_cloudinary(monkeypatch) -> None:
     from app.core.security import sign_session
 
     session_token = sign_session({
-        "id": "user-123",
-        "businessId": "biz-123",
-        "role": "dhanda_vendor",
+        "role": "superadmin",
         "exp": int(time.time() * 1000) + 60000,
     })
 
     resp = asyncio.run(request(
         "POST", "/api/v1/uploads/sign",
         cookies={"afterclass_session": session_token},
-        json={"scope": "dhanda", "fileType": "image/jpeg", "fileSize": 1024},
+        json={"scope": "event", "fileType": "image/jpeg", "fileSize": 1024},
     ))
     assert resp.status_code == 200
     data = resp.json()

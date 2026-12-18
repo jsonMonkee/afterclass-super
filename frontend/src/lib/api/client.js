@@ -2,10 +2,17 @@ const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_BASE_URL || '/api/v1'
 ).replace(/\/$/, '');
 
-export function apiFetch(path, options = {}) {
+export async function apiFetch(path, options = {}, getToken = null) {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-  return fetch(`${API_BASE_URL}${normalizedPath}`, {
+  const headers = new Headers(options.headers || {});
+  if (getToken) {
+    const token = await getToken();
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+  }
+  const url = normalizedPath.startsWith('/api/') ? normalizedPath : `${API_BASE_URL}${normalizedPath}`;
+  return fetch(url, {
     credentials: 'include',
     ...options,
+    headers,
   });
 }

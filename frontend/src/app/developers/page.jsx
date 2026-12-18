@@ -32,7 +32,7 @@ export default function DevelopersPage() {
       avatarSrc: "/dev-capybara.jpg"
     },
     {
-      name: "Md Affan",
+      name: "Mohammed Afaan",
       role: "Systems & Interface Engineer",
       badge: "Core Dev",
       status: "Active",
@@ -47,7 +47,7 @@ export default function DevelopersPage() {
 
   return (
     <div className="bg-[#E11D48] min-h-screen text-[#000000] flex flex-col font-sans select-none selection:bg-[#FFFDF5] selection:text-[#E11D48]">
-      
+
       {/* 1. Header Banner */}
       <section className="arc-grain-red text-white pt-8 pb-16 px-6 sm:px-12 relative overflow-hidden">
         <div className="max-w-4xl mx-auto text-center">
@@ -70,7 +70,7 @@ export default function DevelopersPage() {
       {/* 2. Main Content Area */}
       <div className="bg-[#FFFDF5] flex-1 py-16 px-6 sm:px-12">
         <div className="max-w-6xl mx-auto">
-          
+
           {/* Section Subheading */}
           <div className="text-center mb-12">
             <span className="font-arc-mono text-xs font-bold text-[#E11D48] uppercase tracking-wider block mb-2">
@@ -116,17 +116,17 @@ export default function DevelopersPage() {
 
           {/* Community Philosophy with ScrollReveal Effect & Playful Doodles */}
           <div className="relative w-full max-w-6xl mx-auto my-28 py-16 px-4 sm:px-12 text-center overflow-visible select-none">
-            
+
             {/* Doodle 1: Dotted paper airplane with looping flight path (Top Right) */}
             <div className="absolute -top-10 right-4 sm:right-12 pointer-events-none z-10 hidden sm:block animate-bounce duration-1000">
               <svg width="170" height="90" viewBox="0 0 170 90" fill="none" xmlns="http://www.w3.org/2000/svg" className="transform rotate-6">
                 {/* Dotted trail */}
-                <path 
-                  d="M10 75 C 40 85, 70 30, 110 55 C 130 65, 140 40, 150 25" 
-                  stroke="#E11D48" 
-                  strokeWidth="2.5" 
-                  strokeDasharray="5 5" 
-                  strokeLinecap="round" 
+                <path
+                  d="M10 75 C 40 85, 70 30, 110 55 C 130 65, 140 40, 150 25"
+                  stroke="#E11D48"
+                  strokeWidth="2.5"
+                  strokeDasharray="5 5"
+                  strokeLinecap="round"
                 />
                 {/* Paper Airplane */}
                 <g transform="translate(142, 10) rotate(-15) scale(0.9)">
@@ -139,19 +139,19 @@ export default function DevelopersPage() {
             {/* Doodle 2: Hand-drawn Swirly Arrow (Left Side pointing into text) */}
             <div className="absolute top-1/4 -left-2 sm:left-4 pointer-events-none z-10 hidden md:block">
               <svg width="90" height="90" viewBox="0 0 90 90" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path 
-                  d="M15 15 C 35 5, 55 35, 30 55 C 15 65, 25 80, 70 70" 
-                  stroke="#E11D48" 
-                  strokeWidth="2.8" 
-                  strokeLinecap="round" 
+                <path
+                  d="M15 15 C 35 5, 55 35, 30 55 C 15 65, 25 80, 70 70"
+                  stroke="#E11D48"
+                  strokeWidth="2.8"
+                  strokeLinecap="round"
                 />
                 {/* Arrowhead */}
-                <path 
-                  d="M58 60 L73 70 L60 80" 
-                  stroke="#E11D48" 
-                  strokeWidth="2.8" 
-                  strokeLinecap="round" 
-                  strokeLinejoin="round" 
+                <path
+                  d="M58 60 L73 70 L60 80"
+                  stroke="#E11D48"
+                  strokeWidth="2.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
                 />
               </svg>
               <span className="font-arc-mono text-[11px] font-bold text-[#E11D48] tracking-wider -rotate-12 block mt-1">
@@ -177,11 +177,11 @@ export default function DevelopersPage() {
             {/* Doodle 5: Curved Underline Squiggle (Bottom Left) */}
             <div className="absolute -bottom-6 left-12 sm:left-32 pointer-events-none z-10 hidden sm:block">
               <svg width="120" height="30" viewBox="0 0 120 30" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path 
-                  d="M5 15 Q 30 5, 60 15 T 115 15" 
-                  stroke="#E11D48" 
-                  strokeWidth="3.5" 
-                  strokeLinecap="round" 
+                <path
+                  d="M5 15 Q 30 5, 60 15 T 115 15"
+                  stroke="#E11D48"
+                  strokeWidth="3.5"
+                  strokeLinecap="round"
                 />
               </svg>
             </div>
@@ -223,7 +223,7 @@ export default function DevelopersPage() {
           {/* Wyrcan.io Agency Callout Card */}
           <div className="max-w-4xl mx-auto my-16 px-4">
             <div className="bg-gradient-to-br from-[#1E222A] via-[#151820] to-[#0D0F14] text-white rounded-[36px] p-8 sm:p-12 border-2 border-white/10 shadow-[0_25px_60px_rgba(0,0,0,0.5)] relative overflow-hidden flex flex-col items-center text-center gap-6 group transition-all duration-300 hover:shadow-2xl hover:border-white/20">
-              
+
               {/* Ambient gradient glow in top corner */}
               <div className="absolute top-0 right-0 w-64 h-64 bg-gradient-to-br from-[#E11D48]/20 via-[#38BDF8]/10 to-transparent rounded-full blur-3xl pointer-events-none" />
 

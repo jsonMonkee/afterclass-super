@@ -6,7 +6,8 @@ let browserClient;
 
 export async function uploadImage(file, scope, options = {}) {
   const authorization = options.token ? { Authorization: `Bearer ${options.token}` } : {};
-  const signResponse = await fetch('/api/uploads/sign', {
+  const request = options.apiFetch || fetch;
+  const signResponse = await request('/api/uploads/sign', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

@@ -84,7 +84,8 @@ AUTH_SESSION_SECRET=replace-with-a-long-random-secret
 AFTERCLASS_ENABLE_DEMO_ACCOUNTS=true
 
 # Optional: Event Webhook (Telegram Bot / Google Forms)
-EVENTS_WEBHOOK_SECRET=afterclass-events-webhook-secret
+EVENTS_WEBHOOK_SECRET=
+ONBOARDING_WEBHOOK_SECRET=
 
 # Optional: Supabase & Storage (required for remote DB & file uploads)
 SUPABASE_URL=
@@ -112,6 +113,12 @@ INSTAGRAM_USER_ID=
 ```env
 AFTERCLASS_API_URL=http://localhost:8100
 ```
+
+Set each webhook secret to a different random value of at least 32 characters before using its webhook. Generate values with `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Configure the same value in the corresponding sender.
+
+Afterclass uses its own username and password login by default. Set `NEXT_PUBLIC_ENABLE_CLERK=false` in `frontend/.env.local` and `CLERK_ENABLED=false` in `backend/.env`. Super Admin account creation stores a password hash in `portal_accounts`.
+
+For a future Clerk rollout, set `NEXT_PUBLIC_ENABLE_CLERK=true` and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` in the frontend and `CLERK_ENABLED=true`, `CLERK_SECRET_KEY`, `CLERK_JWKS_URL`, and `CLERK_ISSUER` in the backend. Use the JWKS URL and issuer for the same Clerk instance. Existing accounts must have the matching `clerk_user_id` in `portal_accounts`. Dhanda email verification uses Supabase Auth email delivery, so configure its SMTP settings there if needed. Payment checkout requires Razorpay credentials, including test credentials for development.
 
 ---
 
