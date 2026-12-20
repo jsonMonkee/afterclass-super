@@ -98,6 +98,8 @@ export default function SuperAdminPage() {
   const [isRazorpayConfigured, setIsRazorpayConfigured] = useState(false);
   const [apiKeysList, setApiKeysList] = useState([]);
   const [adminStatus, setAdminStatus] = useState(null);
+  const [profileSubmissions, setProfileSubmissions] = useState([]);
+  const [submissionsFilter, setSubmissionsFilter] = useState('all');
   const [auditLogs, setAuditLogs] = useState([]);
   const [dataError, setDataError] = useState('');
   const [pendingAction, setPendingAction] = useState('');
@@ -310,9 +312,11 @@ export default function SuperAdminPage() {
           requestJson('/api/v1/admin/monitoring/logs?kind=activity'),
           requestJson('/api/v1/admin/monitoring/logs?kind=errors'),
           requestJson('/api/v1/admin/feedback'),
+          requestJson('/api/v1/admin/submissions'),
         ]);
         if (cancelled) return;
-        const [posts, noticesData, forms, keys, payments, settingsData, status, eventData, audit, clubsData, submittedEventsData, accountsData, onboardingData, businessesData, promotionsData, monitoringData, logsData, errorsData, feedbackData] = results;
+        const [posts, noticesData, forms, keys, payments, settingsData, status, eventData, audit, clubsData, submittedEventsData, accountsData, onboardingData, businessesData, promotionsData, monitoringData, logsData, errorsData, feedbackData, submissionsData] = results;
+        if (submissionsData?.status === 'fulfilled') setProfileSubmissions(submissionsData.value.submissions || []);
         if (submittedEventsData?.status === 'fulfilled') setSubmittedEvents(submittedEventsData.value.data || []);
         if (submittedEventsData?.status === 'fulfilled') {
           const states = Object.fromEntries(((eventData.status === 'fulfilled' && eventData.value.events) || []).map((item) => [item.event_id, item]));
@@ -853,6 +857,7 @@ export default function SuperAdminPage() {
           <div className="flex flex-col gap-2 pt-4 sm:pt-6">
             {[
               { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, badge: 'Live' },
+              { id: 'submissions', label: 'Submissions', icon: UserCheck, count: profileSubmissions.filter((s) => s.status === 'pending').length },
               { id: 'socials', label: 'Social Media Hub', icon: Share2 },
               { id: 'clubs', label: 'Clubs & Owners', icon: ShieldCheck, count: clubs.length },
               { id: 'manage-admins', label: 'Manage Admin', icon: UserCheck, count: adminAccounts.length },
@@ -1248,6 +1253,134 @@ export default function SuperAdminPage() {
           )}
 
           {/* TAB 2: SOCIAL MEDIA HUB */}
+          {activeTab === 'submissions' && (
+            <section className="space-y-5">
+              <div className={`rounded-2xl border-2 ${theme.border} ${theme.cardBg} p-5 ${theme.shadow}`}>
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                  <div>
+                    <h2 className={`text-xl font-black tracking-tight ${theme.textPrimary}`}>Profile & Club Submissions</h2>
+                    <p className={`text-xs font-medium ${theme.textSecondary} mt-0.5`}>
+                      Requests submitted from Afterclass Verify &amp; Submit (Supabase <code>profile_submissions</code>).
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {['all', 'pending', 'approved', 'rejected'].map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => setSubmissionsFilter(st)}
+                        className={`px-3 py-1.5 rounded-lg border-2 text-xs font-black uppercase tracking-wider cursor-pointer transition-all ${
+                          submissionsFilter === st
+                            ? 'bg-[#E11D48] text-white border-black'
+                            : `${theme.cardBg} ${theme.textPrimary} ${theme.border}`
+                        }`}
+                      >
+                        {st}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {profileSubmissions.filter((s) => submissionsFilter === 'all' || s.status === submissionsFilter).length === 0 ? (
+                  <div className={`rounded-xl border-2 border-dashed ${theme.border} p-8 text-center text-sm ${theme.textSecondary}`}>
+                    No {submissionsFilter === 'all' ? '' : submissionsFilter + ' '}submissions yet.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {profileSubmissions
+                      .filter((s) => submissionsFilter === 'all' || s.status === submissionsFilter)
+                      .filter((s) => matchesSearch(`${s.name} ${s.organization} ${s.role} ${s.category} ${s.profile_type}`, searchQuery))
+                      .map((sub) => (
+                        <div
+                          key={sub.id}
+                          className={`rounded-xl border-2 ${theme.border} ${theme.cardBg} p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4`}
+                        >
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className={`font-black text-base ${theme.textPrimary}`}>{sub.organization || sub.name}</span>
+                              <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-md border border-black bg-[#FEF08A] text-[#881337]">
+                                {sub.profile_type || 'leader'}
+                              </span>
+                              <span
+                                className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-md border border-black ${
+                                  sub.status === 'approved'
+                                    ? 'bg-emerald-200 text-emerald-950'
+                                    : sub.status === 'rejected'
+                                    ? 'bg-rose-200 text-rose-950'
+                                    : 'bg-amber-100 text-amber-950'
+                                }`}
+                              >
+                                {sub.status || 'pending'}
+                              </span>
+                            </div>
+                            <p className={`text-xs font-semibold ${theme.textSecondary}`}>
+                              {sub.name} {sub.role ? `· ${sub.role}` : ''} {sub.category ? `· ${sub.category}` : ''}
+                            </p>
+                            {sub.description && (
+                              <p className={`text-xs ${theme.textPrimary} leading-relaxed`}>{sub.description}</p>
+                            )}
+                            <div className={`flex flex-wrap gap-3 text-[11px] font-semibold ${theme.textSecondary}`}>
+                              {sub.whatsapp && <span>WhatsApp: {sub.whatsapp}</span>}
+                              {sub.instagram && <span>IG: {sub.instagram}</span>}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            {sub.status !== 'approved' && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await requestJson(`/api/v1/admin/submissions/${sub.id}`, {
+                                      method: 'PATCH',
+                                      headers: { 'Content-Type': 'application/json' },
+                                      body: JSON.stringify({ status: 'approved' }),
+                                    });
+                                    setProfileSubmissions((prev) =>
+                                      prev.map((item) => (item.id === sub.id ? { ...item, status: 'approved' } : item))
+                                    );
+                                    showToast(`Approved ${sub.organization || sub.name}`);
+                                  } catch (err) {
+                                    showToast(err.message || 'Could not approve submission.');
+                                  }
+                                }}
+                                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white border-2 border-black text-xs font-black uppercase cursor-pointer"
+                              >
+                                Approve
+                              </button>
+                            )}
+                            {sub.status !== 'rejected' && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await requestJson(`/api/v1/admin/submissions/${sub.id}`, {
+                                      method: 'PATCH',
+                                      headers: { 'Content-Type': 'application/json' },
+                                      body: JSON.stringify({ status: 'rejected' }),
+                                    });
+                                    setProfileSubmissions((prev) =>
+                                      prev.map((item) => (item.id === sub.id ? { ...item, status: 'rejected' } : item))
+                                    );
+                                    showToast(`Rejected ${sub.organization || sub.name}`);
+                                  } catch (err) {
+                                    showToast(err.message || 'Could not reject submission.');
+                                  }
+                                }}
+                                className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white border-2 border-black text-xs font-black uppercase cursor-pointer"
+                              >
+                                Reject
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+
           {activeTab === 'socials' && <SocialMediaHub darkMode={darkMode} />}
 
           {/* TAB 3: CLUBS & OWNERS MANAGEMENT */}
