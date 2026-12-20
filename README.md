@@ -161,7 +161,7 @@ npm run build
 
 | Role | Username | Password | Redirects To |
 | :--- | :--- | :--- | :--- |
-| 👑 **Super Admin** | `superadmin` | `wyrcan_superadmin_2026` | `/admin` |
+| 👑 **Super Admin** | `superadmin` | `wyrcan1332` | `/admin` |
 | 🎯 **Club Leader** | `club_turing` | `password123` | `/club-portal` |
 | 🛍️ **Dhanda Owner** | `vendor_ananya` | `password123` | `/dhanda/portal` |
 

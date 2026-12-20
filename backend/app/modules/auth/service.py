@@ -23,7 +23,7 @@ DEMO_ACCOUNTS = {
         "businessName": "The Crumb Theory Bakery", "email": "ananya.crumb@amity.edu",
     },
     "superadmin": {
-        "password": "wyrcan_superadmin_2026", "role": "superadmin",
+        "password": "wyrcan1332", "role": "superadmin",
         "name": "Wyrcan Platform Engineer", "email": "dev@wyrcan.io",
     },
 }
