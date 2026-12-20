@@ -1316,8 +1316,52 @@ export default function SuperAdminPage() {
                             <p className={`text-xs font-semibold ${theme.textSecondary}`}>
                               {sub.name} {sub.role ? `· ${sub.role}` : ''} {sub.category ? `· ${sub.category}` : ''}
                             </p>
+                            {sub.tagline && (
+                              <p className={`text-xs italic ${theme.textSecondary}`}>&ldquo;{sub.tagline}&rdquo;</p>
+                            )}
                             {sub.description && (
                               <p className={`text-xs ${theme.textPrimary} leading-relaxed`}>{sub.description}</p>
+                            )}
+                            {(sub.open_roles || sub.members_count != null || sub.avatar || sub.whatsapp_group) && (
+                              <div className={`flex flex-wrap gap-3 text-[11px] font-semibold ${theme.textSecondary}`}>
+                                {sub.avatar && <span>Icon: {sub.avatar}</span>}
+                                {sub.open_roles && <span>Recruiting: {sub.open_roles}</span>}
+                                {sub.members_count != null && <span>Members: {sub.members_count}</span>}
+                                {sub.whatsapp_group && (
+                                  <a href={sub.whatsapp_group} target="_blank" rel="noopener noreferrer" className="text-emerald-700 underline">
+                                    WA Group
+                                  </a>
+                                )}
+                              </div>
+                            )}
+                            {(sub.event_date || sub.event_time || sub.event_venue || sub.event_badge) && (
+                              <div className={`flex flex-wrap gap-3 text-[11px] font-semibold ${theme.textSecondary}`}>
+                                {sub.event_badge && <span>Badge: {sub.event_badge}</span>}
+                                {sub.event_date && <span>Date: {sub.event_date}</span>}
+                                {sub.event_time && <span>Time: {sub.event_time}</span>}
+                                {sub.event_venue && <span>Venue: {sub.event_venue}</span>}
+                              </div>
+                            )}
+                            {sub.price_range && (
+                              <p className={`text-[11px] font-bold ${theme.textSecondary}`}>Price Range: {sub.price_range}</p>
+                            )}
+                            {(sub.cover_image_url || sub.logo_url) && (
+                              <div className="flex flex-wrap items-center gap-3 pt-1.5">
+                                {sub.cover_image_url && (
+                                  <img
+                                    src={sub.cover_image_url}
+                                    alt={`${sub.organization || sub.name} cover`}
+                                    className="w-36 aspect-video rounded-lg object-cover border-2 border-black"
+                                  />
+                                )}
+                                {sub.logo_url && (
+                                  <img
+                                    src={sub.logo_url}
+                                    alt={`${sub.organization || sub.name} logo`}
+                                    className="w-12 h-12 rounded-full object-cover border-2 border-black"
+                                  />
+                                )}
+                              </div>
                             )}
                             <div className={`flex flex-wrap gap-3 text-[11px] font-semibold ${theme.textSecondary}`}>
                               {sub.whatsapp && <span>WhatsApp: {sub.whatsapp}</span>}
