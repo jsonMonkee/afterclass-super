@@ -142,3 +142,40 @@ def audit_history(limit: int = Query(default=30, ge=1, le=100)) -> dict:
         return {"success": True, "audit": rows}
     finally:
         conn.close()
+
+
+class SubmissionStatusUpdate(BaseModel):
+    status: str = Field(pattern="^(pending|approved|rejected)$")
+
+
+@router.get("/submissions", dependencies=[Depends(require_superadmin)])
+def list_profile_submissions(status: str = Query(default="all", pattern="^(all|pending|approved|rejected)$")) -> dict:
+    sb = optional_supabase_client()
+    if sb is None:
+        return {"success": True, "submissions": [], "note": "Supabase is not configured."}
+    try:
+        query = sb.table("profile_submissions").select("*").order("created_at", desc=True).limit(100)
+        if status != "all":
+            query = query.eq("status", status)
+        rows = query.execute().data or []
+        return {"success": True, "submissions": rows}
+    except Exception as exc:
+        return {"success": True, "submissions": [], "error": str(exc)}
+
+
+@router.patch("/submissions/{submission_id}", dependencies=[Depends(require_superadmin)])
+def update_profile_submission(submission_id: str, payload: SubmissionStatusUpdate) -> dict:
+    sb = optional_supabase_client()
+    if sb is None:
+        return {"success": False, "error": "Supabase is not configured."}
+    try:
+        res = sb.table("profile_submissions").update({"status": payload.status}).eq("id", submission_id).execute()
+        record_audit(
+            actor="superadmin",
+            action=f"Marked profile submission {submission_id} as {payload.status}",
+            category="Submissions",
+            resource_id=submission_id,
+        )
+        return {"success": True, "id": submission_id, "status": payload.status, "data": res.data or []}
+    except Exception as exc:
+        return {"success": False, "error": str(exc)}
