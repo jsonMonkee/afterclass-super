@@ -12,6 +12,7 @@ from app.core.config import get_settings
 from app.core.local_db import get_db
 from app.core.security import require_session, require_superadmin, require_webhook_secret
 from app.core.rate_limit import client_ip, webhook_limiter
+from app.core.storage_urls import resolve_rows_images
 from app.core.supabase import optional_data, optional_supabase_client
 
 router = APIRouter(prefix="/events", tags=["events"])
@@ -132,6 +133,7 @@ def list_events(
         if featured is not None:
             query = query.eq("featured", featured)
         rows = query.order("created_at", desc=True).execute().data or []
+        rows = resolve_rows_images(sb, rows, ("image",))
         items = [_row_to_event(r) for r in rows]
         return {"success": True, "count": len(items), "data": items}
 
@@ -171,6 +173,7 @@ def list_my_events(session: dict = Depends(require_session)) -> dict:
             elif username:
                 query = query.eq("created_by", username)
         rows = query.order("created_at", desc=True).execute().data or []
+        rows = resolve_rows_images(sb, rows, ("image",))
         items = [_row_to_event(r) for r in rows]
         return {"success": True, "count": len(items), "data": items}
 

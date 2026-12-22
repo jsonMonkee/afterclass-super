@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 
 from app.core.config import get_settings
 from app.core.security import session_from_request
+from app.core.storage_urls import resolve_rows_images
 from app.core.supabase import SupabaseNotConfigured, get_supabase_client, optional_data
 from app.integrations import razorpay
 from app.modules.dhanda import repository, service
@@ -27,7 +28,9 @@ def _db():
 def get_promotions() -> dict:
     try:
         try:
-            rows = repository.current_promotions(_db())
+            db = _db()
+            rows = repository.current_promotions(db)
+            rows = resolve_rows_images(db, rows, ("image_url",))
             return {"success": True, "banners": [service.to_banner(row) for row in rows], "pricingTiers": service.FIXTURES["pricing"]}
         except HTTPException:
             if not service.configured_or_development_fixture():

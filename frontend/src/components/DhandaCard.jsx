@@ -46,6 +46,8 @@ export default function DhandaCard({ business }) {
   const [copied, setCopied] = useState(false);
   const [showExploreModal, setShowExploreModal] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const [coverError, setCoverError] = useState(false);
+  const [logoError, setLogoError] = useState(false);
 
   const idNum = parseInt(String(business?.id || '').replace(/\D/g, ''), 10);
   const patternIndex = Number.isFinite(idNum) && idNum > 0
@@ -56,6 +58,14 @@ export default function DhandaCard({ business }) {
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  useEffect(() => {
+    setCoverError(false);
+  }, [business?.image]);
+
+  useEffect(() => {
+    setLogoError(false);
+  }, [business?.logo]);
 
   // Lock body scrolling when Explore modal is open
   useEffect(() => {
@@ -120,14 +130,23 @@ export default function DhandaCard({ business }) {
       {/* 1. TOP COVER BANNER IMAGE (Organic doodle silhouette matching the whole card) */}
       <div className="relative aspect-[16/10] w-full z-10 pt-2">
         <div
-          className="relative w-full h-full overflow-hidden shadow-inner"
+          className="relative w-full h-full overflow-hidden shadow-inner bg-gradient-to-br from-[#881337] via-[#E11D48] to-[#FB923C]"
           style={{ clipPath: 'url(#doodle-banner-clip)' }}
         >
-          <img 
-            src={business.image} 
-            alt={business.name}
-            className="w-full h-full object-cover transition-transform duration-500 hover:scale-105"
-          />
+          {business.image && !coverError ? (
+            <img 
+              src={business.image} 
+              alt={business.name}
+              onError={() => setCoverError(true)}
+              className="w-full h-full object-cover transition-transform duration-500 hover:scale-105"
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center text-white/90 px-4 text-center">
+              <span className="font-arc-display font-black text-base tracking-wide drop-shadow-sm">
+                {business.name}
+              </span>
+            </div>
+          )}
 
           {/* Share button */}
           <div className="absolute top-2.5 right-3">
@@ -151,10 +170,11 @@ export default function DhandaCard({ business }) {
           className="relative w-24 h-24 sm:w-26 sm:h-26 rounded-full p-[4.5px] shadow-[0_10px_24px_rgba(0,0,0,0.2)] -mt-14 sm:-mt-16 mb-2.5 z-20 transition-transform duration-300 hover:scale-105"
         >
           <div className="w-full h-full rounded-full border-[3px] border-white bg-white overflow-hidden flex items-center justify-center">
-            {business.logo ? (
+            {business.logo && !logoError ? (
               <img 
                 src={business.logo} 
                 alt={business.name} 
+                onError={() => setLogoError(true)}
                 className="w-full h-full object-cover"
               />
             ) : (
@@ -230,12 +250,19 @@ export default function DhandaCard({ business }) {
 
               {/* LEFT COLUMN: Compact 16:9 on phone, 4:5 on desktop */}
               <div className="relative z-10 w-full md:w-[38%] shrink-0 flex flex-col items-center justify-center -mt-4 md:mt-0">
-                <div className="relative aspect-[16/9] md:aspect-[4/5] w-full rounded-[18px] sm:rounded-[22px] border-[2.5px] border-[#881337] shadow-[4px_4px_0px_#881337] overflow-hidden bg-white">
-                  <img 
-                    src={business.image} 
-                    alt={business.name}
-                    className="w-full h-full object-cover"
-                  />
+                <div className="relative aspect-[16/9] md:aspect-[4/5] w-full rounded-[18px] sm:rounded-[22px] border-[2.5px] border-[#881337] shadow-[4px_4px_0px_#881337] overflow-hidden bg-gradient-to-br from-[#881337] via-[#E11D48] to-[#FB923C]">
+                  {business.image && !coverError ? (
+                    <img 
+                      src={business.image} 
+                      alt={business.name}
+                      onError={() => setCoverError(true)}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-white px-4 text-center">
+                      <span className="font-arc-display font-black text-lg">{business.name}</span>
+                    </div>
+                  )}
                   <div className="absolute inset-0 bg-gradient-to-t from-black/30 via-transparent to-transparent pointer-events-none" />
                 </div>
 
@@ -245,11 +272,16 @@ export default function DhandaCard({ business }) {
                   className="relative w-16 h-16 sm:w-24 sm:h-24 rounded-full p-[4px] sm:p-[5px] border-[2.5px] border-[#881337] shadow-[3px_3px_0px_#881337] -mt-8 sm:-mt-14 mb-2 z-20"
                 >
                   <div className="w-full h-full rounded-full border-[3px] border-white bg-white overflow-hidden flex items-center justify-center">
-                    <img 
-                      src={business.logo || business.image} 
-                      alt={`${business.name} Logo`} 
-                      className="w-full h-full object-cover"
-                    />
+                    {(business.logo && !logoError) || (business.image && !coverError) ? (
+                      <img 
+                        src={(!logoError && business.logo) || business.image} 
+                        alt={`${business.name} Logo`} 
+                        onError={() => setLogoError(true)}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <span className="text-2xl sm:text-3xl">{business.icon || '💼'}</span>
+                    )}
                   </div>
                 </div>
 

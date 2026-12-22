@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from app.core.audit import record_audit
 from app.core.security import require_superadmin, session_from_request
+from app.core.storage_urls import resolve_rows_images
 from app.core.supabase import SupabaseNotConfigured, get_supabase_client, optional_data
 from app.modules.dhanda import repository, service
 from app.modules.dhanda.dependencies import database
@@ -54,6 +55,7 @@ def list_public_businesses(campus_id: str = Query(default="auk", max_length=20))
     try:
         db = get_supabase_client()
         rows = repository.list_businesses(db, campus_id=campus_id, include_paused=False)
+        rows = resolve_rows_images(db, rows, ("image_url", "logo_url"))
         items = [service.to_public_business(r) for r in rows]
         return {"success": True, "count": len(items), "data": items}
     except SupabaseNotConfigured as exc:
@@ -85,7 +87,8 @@ def update_business(payload: BusinessUpdate, request: Request) -> dict:
             if "tagline" in updates:
                 promo_updates["tagline"] = updates["tagline"]
             db.table("dhanda_promotions").update(promo_updates).eq("business_id", business["id"]).in_("status", ["scheduled", "active"]).execute()
-        return {"success": True, "business": service.to_public_business(business)}
+        resolved_biz = resolve_rows_images(db, [business], ("image_url", "logo_url"))[0]
+        return {"success": True, "business": service.to_public_business(resolved_biz)}
     except HTTPException:
         raise
     except Exception as exc:
@@ -97,6 +100,7 @@ def list_admin_businesses(campus_id: str = Query(default="auk", max_length=20)) 
     db = database("Business database is not configured.")
     try:
         rows = repository.list_businesses(db, campus_id=campus_id, include_paused=True)
+        rows = resolve_rows_images(db, rows, ("image_url", "logo_url"))
         items = [service.to_public_business(r) for r in rows]
         return {"success": True, "count": len(items), "data": items}
     except HTTPException:
@@ -134,7 +138,8 @@ def admin_update_dhanda_business(
             category="Dhanda",
             resource_id=business_id,
         )
-        return {"success": True, "business": service.to_public_business(updated)}
+        resolved_updated = resolve_rows_images(db, [updated], ("image_url", "logo_url"))[0]
+        return {"success": True, "business": service.to_public_business(resolved_updated)}
     except HTTPException:
         raise
     except Exception as exc:
@@ -177,6 +182,7 @@ def admin_grant_promotion(
         "updated_at": now.isoformat(),
     }
     created = db.table("dhanda_promotions").insert(row).select("*").single().execute().data
+    created = resolve_rows_images(db, [created], ("image_url",))[0]
     record_audit(
         actor=admin.get("username") or "superadmin",
         action=f"Granted {payload.tier} promotion to '{business['business_name']}' for {payload.days} days",

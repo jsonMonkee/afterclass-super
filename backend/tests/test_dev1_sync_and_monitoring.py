@@ -447,3 +447,148 @@ def test_monitoring_overview_logs_and_pilot_feedback(isolated_env):
     ))
     assert resolved.status_code == 200
     assert resolved.json()["data"]["status"] == "resolved"
+
+
+def test_supabase_storage_url_resolution_and_dhanda_submission_sync(isolated_env, monkeypatch):
+    from app.core import storage_urls
+    from app.modules import admin as admin_mod
+
+    storage_urls._SIGNED_URL_CACHE.clear()
+    isolated_env.supabase_url = "https://proj123.supabase.co/"
+    isolated_env.supabase_storage_bucket = "afterclass-images"
+
+    # 1. Parsing handles public URLs, signed URLs, storage:// URIs, relative paths, and ignores non-Supabase/local paths
+    assert storage_urls.parse_supabase_storage_ref(
+        "https://proj123.supabase.co/storage/v1/object/public/afterclass-images/dhanda/biz/cover.png",
+        supabase_url=isolated_env.supabase_url,
+    ) == ("afterclass-images", "dhanda/biz/cover.png")
+    assert storage_urls.parse_supabase_storage_ref(
+        "https://proj123.supabase.co/storage/v1/object/sign/dhanda-assets/logos/a.webp?token=old",
+        supabase_url=isolated_env.supabase_url,
+    ) == ("dhanda-assets", "logos/a.webp")
+    assert storage_urls.parse_supabase_storage_ref(
+        "dhanda/biz/logo.jpg",
+        supabase_url=isolated_env.supabase_url,
+    ) == ("afterclass-images", "dhanda/biz/logo.jpg")
+    assert storage_urls.parse_supabase_storage_ref("https://res.cloudinary.com/demo/image/upload/x.jpg") is None
+    assert storage_urls.parse_supabase_storage_ref("/images/login-mobile-bg.jpg") is None
+
+    # 2. Submissions endpoint resolves Supabase paths/URLs and approval syncs to dhanda_listings & dhanda_businesses
+    tables = {
+        "profile_submissions": [
+            {
+                "id": "ps-1",
+                "profile_type": "dhanda",
+                "name": "Rohan Das",
+                "email": "rohan@amity.edu",
+                "organization": "Midnight Maggi",
+                "category": "Bakes & Treats",
+                "tagline": "Hot snacks after 10 PM",
+                "whatsapp": "919830011223",
+                "cover_image_url": "dhanda/midnight/cover.png",
+                "logo_url": "https://proj123.supabase.co/storage/v1/object/public/afterclass-images/dhanda/midnight/logo.png",
+                "status": "pending",
+            }
+        ],
+        "dhanda_listings": [],
+        "dhanda_businesses": [],
+    }
+
+    class FakeBucket:
+        def __init__(self, bucket_id: str):
+            self.bucket_id = bucket_id
+
+        def create_signed_urls(self, paths, expires_in):
+            return [
+                {
+                    "path": p,
+                    "signedUrl": f"https://proj123.supabase.co/storage/v1/object/sign/{self.bucket_id}/{p}?token=fresh-{expires_in}",
+                    "error": None,
+                }
+                for p in paths
+            ]
+
+        def get_public_url(self, path):
+            return f"https://proj123.supabase.co/storage/v1/object/public/{self.bucket_id}/{path}"
+
+    class FakeStorage:
+        def from_(self, bucket_id: str):
+            return FakeBucket(bucket_id)
+
+    class FakeTable:
+        def __init__(self, name: str):
+            self.name = name
+            self.op = "select"
+            self.payload = None
+            self.filters = []
+
+        def select(self, *_args):
+            return self
+
+        def order(self, *_args, **_kwargs):
+            return self
+
+        def limit(self, *_args):
+            return self
+
+        def eq(self, col: str, val):
+            self.filters.append((col, val))
+            return self
+
+        def update(self, data: dict):
+            self.op = "update"
+            self.payload = data
+            return self
+
+        def upsert(self, data: dict, **_kwargs):
+            self.op = "upsert"
+            self.payload = data
+            return self
+
+        def execute(self):
+            rows = tables.setdefault(self.name, [])
+            if self.op == "upsert":
+                rows.append(self.payload)
+                return SimpleNamespace(data=[self.payload])
+            matched = [r for r in rows if all(str(r.get(c)) == str(v) for c, v in self.filters)]
+            if self.op == "update":
+                for r in matched:
+                    r.update(self.payload)
+            return SimpleNamespace(data=matched)
+
+    class FakeSupabase:
+        def __init__(self):
+            self.storage = FakeStorage()
+
+        def table(self, name: str):
+            return FakeTable(name)
+
+    fake_sb = FakeSupabase()
+    monkeypatch.setattr(admin_mod, "optional_supabase_client", lambda: fake_sb)
+
+    admin_cookies = signed_cookie("superadmin", username="superadmin")
+    subs = asyncio.run(request("GET", "/api/v1/admin/submissions", cookies=admin_cookies))
+    assert subs.status_code == 200
+    sub_row = subs.json()["submissions"][0]
+    assert "token=fresh-3600" in sub_row["cover_image_url"]
+    assert "token=fresh-3600" in sub_row["logo_url"]
+
+    approved = asyncio.run(request(
+        "PATCH", "/api/v1/admin/submissions/ps-1",
+        cookies=admin_cookies,
+        json={"status": "approved"},
+    ))
+    assert approved.status_code == 200
+    assert len(tables["dhanda_listings"]) == 1
+    assert len(tables["dhanda_businesses"]) == 1
+    assert tables["dhanda_businesses"][0]["logo_url"].endswith("logo.png")
+    assert tables["dhanda_businesses"][0]["image_url"] == "dhanda/midnight/cover.png"
+
+    # 3. Superadmin can request upload signing for dhanda scope
+    sign_resp = asyncio.run(request(
+        "POST", "/api/v1/uploads/sign",
+        cookies=admin_cookies,
+        json={"scope": "dhanda", "fileType": "image/png", "fileSize": 2048},
+    ))
+    assert sign_resp.status_code == 200
+    assert sign_resp.json()["success"] is True

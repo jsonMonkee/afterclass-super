@@ -3,6 +3,7 @@ from supabase import Client
 
 from app.core.audit import record_audit
 from app.core.security import require_admin_token, require_session, session_from_request
+from app.core.storage_urls import resolve_rows_images
 from app.core.supabase import SupabaseNotConfigured, get_supabase_client
 from app.modules.clubs import service
 from app.modules.clubs.schemas import ClubCreate, ClubUpdate
@@ -20,7 +21,9 @@ def database() -> Client:
 @router.get("")
 def get_clubs(campus_id: str = Query(default="auk", max_length=20)) -> dict:
     try:
-        rows = service.list_clubs(database(), campus_id)
+        db = database()
+        rows = service.list_clubs(db, campus_id)
+        rows = resolve_rows_images(db, rows, ("image",))
         return {"success": True, "count": len(rows), "data": rows}
     except HTTPException:
         raise

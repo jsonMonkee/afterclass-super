@@ -3,12 +3,6 @@ from datetime import datetime, timezone
 from supabase import Client
 from app.core.supabase import optional_data
 
-BUSINESS_SELECT = (
-    "id,campus_id,auth_user_id,business_name,owner_name,owner_email,whatsapp,phone,"
-    "instagram,website,category,description,price_range,logo_url,tagline,image_url,"
-    "status,email_verified_at,registered_at"
-)
-
 
 def _paused_business_ids(client: Client, campus_id: str) -> set[str]:
     try:
@@ -27,10 +21,10 @@ def _paused_business_ids(client: Client, campus_id: str) -> set[str]:
 
 
 def list_businesses(client: Client, campus_id: str = "auk", include_paused: bool = False) -> list[dict]:
-    query = client.table("dhanda_businesses").select(BUSINESS_SELECT).eq("campus_id", campus_id)
-    if not include_paused:
-        query = query.eq("status", "active")
-    return query.order("created_at", desc=True).execute().data or []
+    rows = client.table("dhanda_businesses").select("*").eq("campus_id", campus_id).order("created_at", desc=True).execute().data or []
+    if include_paused:
+        return rows
+    return [row for row in rows if row.get("status", "active") != "paused"]
 
 
 def active_listings(client: Client, campus_id: str = "auk") -> list[dict]:
@@ -67,7 +61,7 @@ def update_business(client: Client, business_id: str, auth_user_id: str, updates
         .update(updates)
         .eq("id", business_id)
         .eq("auth_user_id", auth_user_id)
-        .select(BUSINESS_SELECT)
+        .select("*")
         .maybe_single()
         .execute()
     ))
@@ -78,14 +72,14 @@ def admin_update_business(client: Client, business_id: str, updates: dict) -> di
         client.table("dhanda_businesses")
         .update(updates)
         .eq("id", business_id)
-        .select(BUSINESS_SELECT)
+        .select("*")
         .maybe_single()
         .execute()
     ))
 
 
 def business_portal(client: Client, business_id: str, auth_user_id: str) -> dict | None:
-    business = client.table("dhanda_businesses").select(BUSINESS_SELECT).eq("id", business_id).eq("auth_user_id", auth_user_id).single().execute().data
+    business = client.table("dhanda_businesses").select("*").eq("id", business_id).eq("auth_user_id", auth_user_id).single().execute().data
     listings = client.table("dhanda_listings").select("*").eq("business_id", business_id).order("created_at", desc=True).execute().data or []
     promotions = client.table("dhanda_promotions").select("*").eq("business_id", business_id).order("created_at", desc=True).execute().data or []
     return {"business": business, "listings": listings, "promotions": promotions}

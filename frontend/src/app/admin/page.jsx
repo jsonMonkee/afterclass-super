@@ -50,6 +50,7 @@ import MainEventCard from '../../components/MainEventCard';
 import DhandaCard from '../../components/DhandaCard';
 import { useApiFetch, usePortalSignOut } from '../../components/AppProviders';
 import { clerkEnabled } from '../../lib/authMode';
+import { uploadImage } from '../../lib/uploadImage';
 
 async function readJson(path, options = {}, fetcher = fetch) {
   const response = await fetcher(path, options);
@@ -1351,6 +1352,7 @@ export default function SuperAdminPage() {
                                   <img
                                     src={sub.cover_image_url}
                                     alt={`${sub.organization || sub.name} cover`}
+                                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
                                     className="w-36 aspect-video rounded-lg object-cover border-2 border-black"
                                   />
                                 )}
@@ -1358,6 +1360,7 @@ export default function SuperAdminPage() {
                                   <img
                                     src={sub.logo_url}
                                     alt={`${sub.organization || sub.name} logo`}
+                                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
                                     className="w-12 h-12 rounded-full object-cover border-2 border-black"
                                   />
                                 )}
@@ -1383,6 +1386,11 @@ export default function SuperAdminPage() {
                                     setProfileSubmissions((prev) =>
                                       prev.map((item) => (item.id === sub.id ? { ...item, status: 'approved' } : item))
                                     );
+                                    if (String(sub.profile_type || '').toLowerCase() === 'dhanda') {
+                                      requestJson('/api/v1/admin/dhanda/businesses')
+                                        .then((res) => setDhandaBusinesses(res.data || []))
+                                        .catch(() => {});
+                                    }
                                     showToast(`Approved ${sub.organization || sub.name}`);
                                   } catch (err) {
                                     showToast(err.message || 'Could not approve submission.');
@@ -1704,9 +1712,25 @@ export default function SuperAdminPage() {
                 </div>}
               </section>
 
-              {editingBusiness && <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Edit Dhanda store"><form onSubmit={(event) => { event.preventDefault(); updateDhandaBusiness(editingBusiness, { businessName: editingBusiness.name, category: editingBusiness.category, description: editingBusiness.description, founder: editingBusiness.founder, instagram: editingBusiness.instagram, phone: editingBusiness.phone, whatsapp: editingBusiness.whatsapp, email: editingBusiness.email, website: editingBusiness.website, logoUrl: editingBusiness.logoUrl || editingBusiness.logo, imageUrl: editingBusiness.imageUrl || editingBusiness.image }); }} className={`max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border-2 ${theme.border} ${theme.cardBg} p-5 space-y-3`}>
+              {editingBusiness && <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Edit Dhanda store"><form onSubmit={(event) => { event.preventDefault(); updateDhandaBusiness(editingBusiness, { businessName: editingBusiness.name, category: editingBusiness.category, description: editingBusiness.description, founder: editingBusiness.founder, instagram: editingBusiness.instagram, phone: editingBusiness.phone, whatsapp: editingBusiness.whatsapp, email: editingBusiness.email, website: editingBusiness.website, logoUrl: editingBusiness.logoUrl ?? editingBusiness.logo ?? '', imageUrl: editingBusiness.imageUrl ?? editingBusiness.image ?? '' }); }} className={`max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border-2 ${theme.border} ${theme.cardBg} p-5 space-y-3`}>
                 <div className="flex items-center justify-between"><h2 className="text-xl font-black">Edit Dhanda Store</h2><button type="button" onClick={() => setEditingBusiness(null)} aria-label="Close" className="p-2"><X size={18} /></button></div>
                 {[['name', 'Business name'], ['category', 'Category'], ['description', 'Description'], ['founder', 'Founder'], ['instagram', 'Instagram'], ['phone', 'Phone'], ['whatsapp', 'WhatsApp'], ['email', 'Email'], ['website', 'Website']].map(([key, label]) => <label key={key} className="block text-xs font-bold">{label}<input value={editingBusiness[key] || ''} onChange={(event) => setEditingBusiness({ ...editingBusiness, [key]: event.target.value })} className={`mt-1 w-full rounded-lg border-2 ${theme.border} p-2 text-sm ${theme.inputBg}`} /></label>)}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold">Cover Image URL<input value={editingBusiness.imageUrl ?? editingBusiness.image ?? ''} onChange={(event) => setEditingBusiness({ ...editingBusiness, imageUrl: event.target.value, image: event.target.value })} className={`mt-1 w-full rounded-lg border-2 ${theme.border} p-2 text-xs ${theme.inputBg}`} placeholder="https://..." /></label>
+                    <label className="inline-flex items-center gap-1.5 rounded-lg border-2 border-black px-2.5 py-1.5 text-[11px] font-black cursor-pointer">
+                      <span>Upload Cover</span>
+                      <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={async (e) => { const file = e.target.files?.[0]; if (!file) return; try { const url = await uploadImage(file, 'dhanda', { apiFetch, businessId: editingBusiness.id }); setEditingBusiness((prev) => ({ ...prev, imageUrl: url, image: url })); showToast('Cover image uploaded.'); } catch (err) { showToast(err.message || 'Cover upload failed.'); } }} />
+                    </label>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold">Circular Logo URL<input value={editingBusiness.logoUrl ?? editingBusiness.logo ?? ''} onChange={(event) => setEditingBusiness({ ...editingBusiness, logoUrl: event.target.value, logo: event.target.value })} className={`mt-1 w-full rounded-lg border-2 ${theme.border} p-2 text-xs ${theme.inputBg}`} placeholder="https://..." /></label>
+                    <label className="inline-flex items-center gap-1.5 rounded-lg border-2 border-black px-2.5 py-1.5 text-[11px] font-black cursor-pointer">
+                      <span>Upload Logo</span>
+                      <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={async (e) => { const file = e.target.files?.[0]; if (!file) return; try { const url = await uploadImage(file, 'dhanda', { apiFetch, businessId: editingBusiness.id }); setEditingBusiness((prev) => ({ ...prev, logoUrl: url, logo: url })); showToast('Logo image uploaded.'); } catch (err) { showToast(err.message || 'Logo upload failed.'); } }} />
+                    </label>
+                  </div>
+                </div>
                 <button className="w-full rounded-xl border-2 border-black bg-[#E11D48] py-3 text-sm font-black text-white">Save store changes</button>
               </form></div>}
             </div>

@@ -1,6 +1,7 @@
 import csv
 import io
 import re
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, Field
 
@@ -8,6 +9,7 @@ from app.core.audit import record_audit
 from app.core.config import get_settings
 from app.core.local_db import get_db
 from app.core.security import require_superadmin
+from app.core.storage_urls import resolve_rows_images
 from app.core.supabase import SupabaseNotConfigured, get_supabase_client, optional_supabase_client
 from app.modules.socials.service import platform_configuration
 
@@ -158,6 +160,7 @@ def list_profile_submissions(status: str = Query(default="all", pattern="^(all|p
         if status != "all":
             query = query.eq("status", status)
         rows = query.execute().data or []
+        rows = resolve_rows_images(sb, rows, ("cover_image_url", "logo_url"))
         return {"success": True, "submissions": rows}
     except Exception as exc:
         return {"success": True, "submissions": [], "error": str(exc)}
@@ -165,28 +168,69 @@ def list_profile_submissions(status: str = Query(default="all", pattern="^(all|p
 
 def _sync_dhanda_submission(sb, sub: dict, new_status: str) -> None:
     listing_id = f"sub-{sub['id']}"
+    cover = (sub.get("cover_image_url") or "").strip() or None
+    logo = (sub.get("logo_url") or "").strip() or None
+    owner_email = (sub.get("email") or f"sub-{sub['id']}@submissions.afterclass.local").strip().lower()
+    whatsapp = "".join(c for c in str(sub.get("whatsapp") or sub.get("phone") or "") if c.isdigit()) or "910000000000"
+    business_name = (sub.get("organization") or sub.get("name") or "Student Venture").strip()
+    owner_name = (sub.get("name") or business_name).strip()
+    category = (sub.get("category") or "Student Venture").strip()
+
     if new_status == "approved":
-        category = (sub.get("category") or "Student Venture").strip()
-        row = {
+        listing_row = {
             "id": listing_id,
             "campus_id": "auk",
-            "title": (sub.get("organization") or sub.get("name") or "Student Venture").strip(),
-            "seller_name": (sub.get("name") or "").strip(),
+            "title": business_name,
+            "seller_name": owner_name,
             "category": category,
             "price": 0,
             "price_unit": (sub.get("price_range") or "").strip()[:80] or None,
             "badge": "VERIFIED",
             "description": (sub.get("description") or sub.get("tagline") or "").strip()[:1500] or None,
             "tags": [category],
-            "image_url": (sub.get("cover_image_url") or sub.get("logo_url") or "").strip() or None,
+            "image_url": cover or logo,
             "verified_student": True,
             "escrow_shield": False,
             "contact_number": (sub.get("whatsapp") or "").strip()[:30] or None,
             "status": "active",
         }
-        sb.table("dhanda_listings").upsert(row, on_conflict="id").execute()
+        sb.table("dhanda_listings").upsert(listing_row, on_conflict="id").execute()
+
+        now_iso = datetime.now(timezone.utc).isoformat()
+        full_biz = {
+            "campus_id": "auk",
+            "business_name": business_name,
+            "owner_name": owner_name,
+            "owner_email": owner_email,
+            "whatsapp": whatsapp,
+            "phone": (sub.get("whatsapp") or sub.get("phone") or "").strip() or None,
+            "instagram": (sub.get("instagram") or "").strip() or None,
+            "website": (sub.get("website") or "").strip() or None,
+            "category": category,
+            "description": (sub.get("description") or "").strip()[:1500] or None,
+            "tagline": (sub.get("tagline") or "").strip()[:240] or None,
+            "price_range": (sub.get("price_range") or "").strip()[:60] or None,
+            "logo_url": logo,
+            "image_url": cover or logo,
+            "status": "active",
+            "email_verified_at": now_iso,
+            "registered_at": now_iso,
+            "updated_at": now_iso,
+        }
+        try:
+            sb.table("dhanda_businesses").upsert(full_biz, on_conflict="owner_email").execute()
+        except Exception:
+            core_biz = {
+                k: full_biz[k]
+                for k in ("campus_id", "business_name", "owner_name", "owner_email", "whatsapp", "tagline", "image_url", "email_verified_at", "registered_at", "updated_at")
+            }
+            sb.table("dhanda_businesses").upsert(core_biz, on_conflict="owner_email").execute()
     else:
         sb.table("dhanda_listings").update({"status": "removed"}).eq("id", listing_id).execute()
+        try:
+            sb.table("dhanda_businesses").update({"status": "paused"}).eq("owner_email", owner_email).execute()
+        except Exception:
+            pass
 
 
 @router.patch("/submissions/{submission_id}", dependencies=[Depends(require_superadmin)])

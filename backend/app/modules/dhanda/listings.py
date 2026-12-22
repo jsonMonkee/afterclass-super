@@ -3,6 +3,7 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException, Request, status
 
 from app.core.security import require_session, session_from_request
+from app.core.storage_urls import resolve_rows_images
 from app.modules.dhanda import repository, service
 from app.modules.dhanda.dependencies import database
 from app.modules.dhanda.schemas import ListingCreate
@@ -18,7 +19,10 @@ def get_listings(
 ) -> dict:
     try:
         try:
-            rows = [service.from_database_listing(row) for row in repository.active_listings(database("Dhanda database is not configured."))]
+            db = database("Dhanda database is not configured.")
+            raw_rows = repository.active_listings(db)
+            raw_rows = resolve_rows_images(db, raw_rows, ("image_url",))
+            rows = [service.from_database_listing(row) for row in raw_rows]
         except HTTPException:
             if not service.configured_or_development_fixture():
                 raise

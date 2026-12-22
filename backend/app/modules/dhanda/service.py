@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 from app.core.config import get_settings
+from app.core.storage_urls import parse_supabase_storage_ref
 
 FIXTURES = json.loads((Path(__file__).parent / "data" / "fixtures.json").read_text(encoding="utf-8"))
 VALID_CATEGORIES = set(FIXTURES["categories"][1:])
@@ -18,10 +19,19 @@ def is_valid_image_url(image_url: str) -> bool:
         "https://images.unsplash.com/",
     ]
     if settings.supabase_url:
-        valid_prefixes.append(f"{settings.supabase_url}/storage/v1/object/public/")
-    return any(image_url.startswith(p) for p in valid_prefixes) or (
-        image_url.startswith("https://")
-        and any(ext in image_url.lower() for ext in [".jpg", ".jpeg", ".png", ".webp", "/image/upload/"])
+        base = settings.supabase_url.rstrip("/")
+        valid_prefixes.extend([
+            f"{base}/storage/v1/object/public/",
+            f"{base}/storage/v1/object/sign/",
+            f"{base}/storage/v1/object/authenticated/",
+        ])
+    return (
+        any(image_url.startswith(p) for p in valid_prefixes)
+        or parse_supabase_storage_ref(image_url, supabase_url=settings.supabase_url) is not None
+        or (
+            image_url.startswith("https://")
+            and any(ext in image_url.lower() for ext in [".jpg", ".jpeg", ".png", ".webp", "/image/upload/"])
+        )
     )
 
 
