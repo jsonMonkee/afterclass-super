@@ -163,6 +163,32 @@ def list_profile_submissions(status: str = Query(default="all", pattern="^(all|p
         return {"success": True, "submissions": [], "error": str(exc)}
 
 
+def _sync_dhanda_submission(sb, sub: dict, new_status: str) -> None:
+    listing_id = f"sub-{sub['id']}"
+    if new_status == "approved":
+        category = (sub.get("category") or "Student Venture").strip()
+        row = {
+            "id": listing_id,
+            "campus_id": "auk",
+            "title": (sub.get("organization") or sub.get("name") or "Student Venture").strip(),
+            "seller_name": (sub.get("name") or "").strip(),
+            "category": category,
+            "price": 0,
+            "price_unit": (sub.get("price_range") or "").strip()[:80] or None,
+            "badge": "VERIFIED",
+            "description": (sub.get("description") or sub.get("tagline") or "").strip()[:1500] or None,
+            "tags": [category],
+            "image_url": (sub.get("cover_image_url") or sub.get("logo_url") or "").strip() or None,
+            "verified_student": True,
+            "escrow_shield": False,
+            "contact_number": (sub.get("whatsapp") or "").strip()[:30] or None,
+            "status": "active",
+        }
+        sb.table("dhanda_listings").upsert(row, on_conflict="id").execute()
+    else:
+        sb.table("dhanda_listings").update({"status": "removed"}).eq("id", listing_id).execute()
+
+
 @router.patch("/submissions/{submission_id}", dependencies=[Depends(require_superadmin)])
 def update_profile_submission(submission_id: str, payload: SubmissionStatusUpdate) -> dict:
     sb = optional_supabase_client()
@@ -170,12 +196,15 @@ def update_profile_submission(submission_id: str, payload: SubmissionStatusUpdat
         return {"success": False, "error": "Supabase is not configured."}
     try:
         res = sb.table("profile_submissions").update({"status": payload.status}).eq("id", submission_id).execute()
+        rows = res.data or []
+        if rows and (rows[0].get("profile_type") or "").lower() == "dhanda":
+            _sync_dhanda_submission(sb, rows[0], payload.status)
         record_audit(
             actor="superadmin",
             action=f"Marked profile submission {submission_id} as {payload.status}",
             category="Submissions",
             resource_id=submission_id,
         )
-        return {"success": True, "id": submission_id, "status": payload.status, "data": res.data or []}
+        return {"success": True, "id": submission_id, "status": payload.status, "data": rows}
     except Exception as exc:
         return {"success": False, "error": str(exc)}
