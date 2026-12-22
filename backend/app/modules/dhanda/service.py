@@ -65,6 +65,7 @@ def to_public_business(row: dict) -> dict:
 def from_database_listing(row: dict) -> dict:
     return {
         "id": row["id"], "title": row["title"], "seller": row["seller_name"],
+        "sellerEmail": row.get("seller_email") or None,
         "semester": row.get("semester") or "Amity Student", "category": row["category"],
         "price": float(row["price"]), "priceUnit": row.get("price_unit") or "per service",
         "turnaround": row.get("turnaround") or "24-48 Hours", "rating": float(row.get("rating") or 5),
@@ -74,6 +75,7 @@ def from_database_listing(row: dict) -> dict:
         "escrowShield": row.get("escrow_shield", True),
         "instantDigitalDownload": row.get("instant_digital_download", False),
         "contactNumber": row.get("contact_number"), "completedOrders": row.get("completed_orders", 0),
+        "websiteUrl": row.get("website_url") or None,
         "businessId": str(row["business_id"]) if row.get("business_id") else None,
     }
 

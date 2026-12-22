@@ -2,7 +2,7 @@ import csv
 import io
 import re
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 from app.core.audit import record_audit
@@ -154,7 +154,7 @@ class SubmissionStatusUpdate(BaseModel):
 def list_profile_submissions(status: str = Query(default="all", pattern="^(all|pending|approved|rejected)$")) -> dict:
     sb = optional_supabase_client()
     if sb is None:
-        return {"success": True, "submissions": [], "note": "Supabase is not configured."}
+        raise HTTPException(status_code=503, detail="Supabase is not configured.")
     try:
         query = sb.table("profile_submissions").select("*").order("created_at", desc=True).limit(100)
         if status != "all":
@@ -163,7 +163,7 @@ def list_profile_submissions(status: str = Query(default="all", pattern="^(all|p
         rows = resolve_rows_images(sb, rows, ("cover_image_url", "logo_url"))
         return {"success": True, "submissions": rows}
     except Exception as exc:
-        return {"success": True, "submissions": [], "error": str(exc)}
+        raise HTTPException(status_code=502, detail=f"Failed to load submissions: {exc}") from exc
 
 
 def _sync_dhanda_submission(sb, sub: dict, new_status: str) -> None:
@@ -182,6 +182,7 @@ def _sync_dhanda_submission(sb, sub: dict, new_status: str) -> None:
             "campus_id": "auk",
             "title": business_name,
             "seller_name": owner_name,
+            "seller_email": (sub.get("email") or "").strip().lower()[:160] or None,
             "category": category,
             "price": 0,
             "price_unit": (sub.get("price_range") or "").strip()[:80] or None,
@@ -192,6 +193,7 @@ def _sync_dhanda_submission(sb, sub: dict, new_status: str) -> None:
             "verified_student": True,
             "escrow_shield": False,
             "contact_number": (sub.get("whatsapp") or "").strip()[:30] or None,
+            "website_url": (sub.get("website_url") or "").strip()[:500] or None,
             "status": "active",
         }
         sb.table("dhanda_listings").upsert(listing_row, on_conflict="id").execute()
@@ -233,16 +235,69 @@ def _sync_dhanda_submission(sb, sub: dict, new_status: str) -> None:
             pass
 
 
+def _sync_club_submission(sb, sub: dict, new_status: str) -> None:
+    club_id = f"sub-{sub['id']}"
+    if new_status == "approved":
+        row = {
+            "id": club_id,
+            "campus_id": "auk",
+            "name": (sub.get("organization") or sub.get("name") or "Campus Club").strip(),
+            "tagline": (sub.get("tagline") or "").strip() or None,
+            "category": (sub.get("category") or "General").strip(),
+            "members_count": int(sub.get("members_count") or 0),
+            "lead": (sub.get("name") or "").strip() or None,
+            "verified": True,
+            "avatar": (sub.get("avatar") or "⚡").strip(),
+            "open_roles": (sub.get("open_roles") or "").strip() or None,
+            "image": (sub.get("cover_image_url") or sub.get("logo_url") or "").strip() or None,
+            "instagram": (sub.get("instagram") or "").strip() or None,
+            "description": (sub.get("description") or "").strip() or None,
+            "recruitment_status": "Recruiting" if sub.get("open_roles") else "Active",
+        }
+        sb.table("clubs").upsert(row, on_conflict="id").execute()
+    else:
+        sb.table("clubs").delete().eq("id", club_id).execute()
+
+
+def _sync_event_submission(sb, sub: dict, new_status: str) -> None:
+    event_id = f"sub-{sub['id']}"
+    if new_status == "approved":
+        row = {
+            "id": event_id,
+            "campus_id": "auk",
+            "title": (sub.get("organization") or sub.get("name") or "Campus Event").strip(),
+            "description": (sub.get("description") or sub.get("tagline") or "").strip(),
+            "organizer": (sub.get("name") or "Campus Club").strip(),
+            "date": (sub.get("event_date") or "TBA").strip(),
+            "time": (sub.get("event_time") or "TBA").strip(),
+            "location": (sub.get("event_venue") or "Amity Campus").strip(),
+            "image": (sub.get("cover_image_url") or sub.get("logo_url") or "").strip(),
+            "badge": (sub.get("event_badge") or "CAMPUS EVENT").strip(),
+            "status": "approved",
+            "featured": False,
+            "created_by": "profile_submission",
+        }
+        sb.table("events").upsert(row, on_conflict="id").execute()
+    else:
+        sb.table("events").update({"status": "rejected"}).eq("id", event_id).execute()
+
+
 @router.patch("/submissions/{submission_id}", dependencies=[Depends(require_superadmin)])
 def update_profile_submission(submission_id: str, payload: SubmissionStatusUpdate) -> dict:
     sb = optional_supabase_client()
     if sb is None:
-        return {"success": False, "error": "Supabase is not configured."}
+        raise HTTPException(status_code=503, detail="Supabase is not configured.")
     try:
         res = sb.table("profile_submissions").update({"status": payload.status}).eq("id", submission_id).execute()
         rows = res.data or []
-        if rows and (rows[0].get("profile_type") or "").lower() == "dhanda":
-            _sync_dhanda_submission(sb, rows[0], payload.status)
+        if rows:
+            profile_type = (rows[0].get("profile_type") or "").lower()
+            if profile_type == "dhanda":
+                _sync_dhanda_submission(sb, rows[0], payload.status)
+            elif profile_type == "club":
+                _sync_club_submission(sb, rows[0], payload.status)
+            elif profile_type == "event":
+                _sync_event_submission(sb, rows[0], payload.status)
         record_audit(
             actor="superadmin",
             action=f"Marked profile submission {submission_id} as {payload.status}",
@@ -251,4 +306,32 @@ def update_profile_submission(submission_id: str, payload: SubmissionStatusUpdat
         )
         return {"success": True, "id": submission_id, "status": payload.status, "data": rows}
     except Exception as exc:
-        return {"success": False, "error": str(exc)}
+        raise HTTPException(status_code=502, detail=f"Failed to update submission: {exc}") from exc
+
+
+@router.delete("/submissions/{submission_id}", dependencies=[Depends(require_superadmin)])
+def delete_profile_submission(submission_id: str) -> dict:
+    sb = optional_supabase_client()
+    if sb is None:
+        raise HTTPException(status_code=503, detail="Supabase is not configured.")
+    try:
+        existing = sb.table("profile_submissions").select("id,profile_type,organization,name").eq("id", submission_id).execute().data or []
+        synced_id = f"sub-{submission_id}"
+        if existing:
+            profile_type = (existing[0].get("profile_type") or "").lower()
+            if profile_type == "dhanda":
+                sb.table("dhanda_listings").delete().eq("id", synced_id).execute()
+            elif profile_type == "club":
+                sb.table("clubs").delete().eq("id", synced_id).execute()
+            elif profile_type == "event":
+                sb.table("events").delete().eq("id", synced_id).execute()
+        sb.table("profile_submissions").delete().eq("id", submission_id).execute()
+        record_audit(
+            actor="superadmin",
+            action=f"Deleted profile submission {submission_id}",
+            category="Submissions",
+            resource_id=submission_id,
+        )
+        return {"success": True, "deletedId": submission_id}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to delete submission: {exc}") from exc

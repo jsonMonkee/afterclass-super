@@ -101,6 +101,8 @@ export default function SuperAdminPage() {
   const [adminStatus, setAdminStatus] = useState(null);
   const [profileSubmissions, setProfileSubmissions] = useState([]);
   const [submissionsFilter, setSubmissionsFilter] = useState('all');
+  const [submissionsError, setSubmissionsError] = useState('');
+  const [isRefreshingSubmissions, setIsRefreshingSubmissions] = useState(false);
   const [auditLogs, setAuditLogs] = useState([]);
   const [dataError, setDataError] = useState('');
   const [pendingAction, setPendingAction] = useState('');
@@ -317,7 +319,12 @@ export default function SuperAdminPage() {
         ]);
         if (cancelled) return;
         const [posts, noticesData, forms, keys, payments, settingsData, status, eventData, audit, clubsData, submittedEventsData, accountsData, onboardingData, businessesData, promotionsData, monitoringData, logsData, errorsData, feedbackData, submissionsData] = results;
-        if (submissionsData?.status === 'fulfilled') setProfileSubmissions(submissionsData.value.submissions || []);
+        if (submissionsData?.status === 'fulfilled') {
+          setProfileSubmissions(submissionsData.value.submissions || []);
+          setSubmissionsError(submissionsData.value.error || submissionsData.value.note || '');
+        } else if (submissionsData?.status === 'rejected') {
+          setSubmissionsError(submissionsData.reason?.message || 'Could not load submissions.');
+        }
         if (submittedEventsData?.status === 'fulfilled') setSubmittedEvents(submittedEventsData.value.data || []);
         if (submittedEventsData?.status === 'fulfilled') {
           const states = Object.fromEntries(((eventData.status === 'fulfilled' && eventData.value.events) || []).map((item) => [item.event_id, item]));
@@ -854,66 +861,92 @@ export default function SuperAdminPage() {
             </button>
           </div>
 
-          {/* Navigation Links: Docked flush list directly in the sidebar with breathing room under scallop */}
-          <div className="flex flex-col gap-2 pt-4 sm:pt-6">
+          {/* Navigation Links: Grouped sidebar sections */}
+          <div className="flex flex-col gap-4 pt-4 sm:pt-6">
             {[
-              { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, badge: 'Live' },
-              { id: 'submissions', label: 'Submissions', icon: UserCheck, count: profileSubmissions.filter((s) => s.status === 'pending').length },
-              { id: 'socials', label: 'Social Media Hub', icon: Share2 },
-              { id: 'clubs', label: 'Clubs & Owners', icon: ShieldCheck, count: clubs.length },
-              { id: 'manage-admins', label: 'Manage Admin', icon: UserCheck, count: adminAccounts.length },
-              { id: 'monitoring', label: 'Pilot & Monitoring', icon: Activity, count: adminFeedback.length },
-              { id: 'events', label: 'Events Management', icon: CalendarDays, count: events.length + submittedEvents.length },
-              { id: 'notices', label: 'Notices Broadcast', icon: BellRing, count: notices.length },
-              { id: 'forms', label: 'Google Forms', icon: FileSpreadsheet, badge: `${formsList.length} active` },
-              { id: 'apikeys', label: 'API Keys & Notes', icon: Key },
-              { id: 'razorpay', label: 'Razorpay Ledger', icon: CreditCard },
-              { id: 'profile', label: 'SuperAdmin Profile', icon: UserCheck },
-              { id: 'settings', label: 'System Settings', icon: Settings },
-            ].map((tab) => {
-              const Icon = tab.icon;
-              const isActive = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveTab(tab.id);
-                    setMobileMenuOpen(false);
-                  }}
-                  className={`w-full cursor-pointer select-none flex items-center justify-between px-3.5 py-2.5 rounded-xl border-2 font-bold text-sm text-left transition-all ${
-                    isActive 
-                      ? `bg-[#E11D48] text-white border-black ${theme.shadowSm} translate-x-1` 
-                      : `${theme.cardBg} ${theme.textPrimary} border-transparent hover:border-[#E11D48]/50 hover:${theme.shadowSm}`
-                  }`}
-                >
-                  <div className="flex items-center gap-3 text-left">
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span className="whitespace-nowrap text-left">{tab.label}</span>
-                  </div>
-                  {tab.badge && (
-                    <span className={`text-[10px] px-1.5 py-0.5 rounded border font-extrabold shrink-0 ml-2 ${
-                      isActive 
-                        ? 'bg-white text-black border-black' 
-                        : darkMode 
-                          ? 'bg-[#2e1020] text-rose-200 border-[#E11D48]/40' 
-                          : 'bg-[#FFFDF5] text-black border-black'
-                    }`}>
-                      {tab.badge}
-                    </span>
-                  )}
-                  {tab.count !== undefined && (
-                    <span className={`text-xs px-2 py-0.5 rounded-full font-black shrink-0 ml-2 ${
-                      isActive 
-                        ? 'bg-white/20 text-white' 
-                        : darkMode ? 'bg-[#311122] text-rose-300' : 'bg-neutral-200 text-neutral-800'
-                    }`}>
-                      {tab.count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+              {
+                label: 'Operations',
+                items: [
+                  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, badge: 'Live' },
+                  { id: 'submissions', label: 'Submissions', icon: UserCheck, count: profileSubmissions.filter((s) => s.status === 'pending').length, isPending: true },
+                  { id: 'dhanda', label: 'Dhanda', icon: Layers, count: profileSubmissions.filter((s) => (s.profile_type || '').toLowerCase() === 'dhanda' && s.status === 'pending').length, isPending: true },
+                  { id: 'clubs', label: 'Clubs & Owners', icon: ShieldCheck, count: clubs.length },
+                  { id: 'events', label: 'Events Management', icon: CalendarDays, count: events.length + submittedEvents.length },
+                  { id: 'notices', label: 'Notices Broadcast', icon: BellRing, count: notices.length },
+                ],
+              },
+              {
+                label: 'Growth & Payments',
+                items: [
+                  { id: 'socials', label: 'Social Media Hub', icon: Share2 },
+                  { id: 'forms', label: 'Google Forms', icon: FileSpreadsheet, badge: `${formsList.length} active` },
+                  { id: 'razorpay', label: 'Razorpay Ledger', icon: CreditCard },
+                ],
+              },
+              {
+                label: 'System',
+                items: [
+                  { id: 'manage-admins', label: 'Manage Admin', icon: UserCheck, count: adminAccounts.length },
+                  { id: 'monitoring', label: 'Pilot & Monitoring', icon: Activity, count: adminFeedback.length },
+                  { id: 'apikeys', label: 'API Keys & Notes', icon: Key },
+                  { id: 'profile', label: 'SuperAdmin Profile', icon: UserCheck },
+                  { id: 'settings', label: 'System Settings', icon: Settings },
+                ],
+              },
+            ].map((group) => (
+              <div key={group.label} className="flex flex-col gap-1.5">
+                <div className={`px-3 text-[10px] font-black uppercase tracking-widest ${theme.textMuted}`}>
+                  {group.label}
+                </div>
+                {group.items.map((tab) => {
+                  const Icon = tab.icon;
+                  const isActive = activeTab === tab.id;
+                  const highlightPending = tab.isPending && tab.count > 0 && !isActive;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveTab(tab.id);
+                        setMobileMenuOpen(false);
+                      }}
+                      className={`w-full cursor-pointer select-none flex items-center justify-between px-3.5 py-2.5 rounded-xl border-2 font-bold text-sm text-left transition-all ${
+                        isActive 
+                          ? `bg-[#E11D48] text-white border-black ${theme.shadowSm} translate-x-1` 
+                          : `${theme.cardBg} ${theme.textPrimary} border-transparent hover:border-[#E11D48]/50 hover:${theme.shadowSm}`
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 text-left">
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span className="whitespace-nowrap text-left">{tab.label}</span>
+                      </div>
+                      {tab.badge && (
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded border font-extrabold shrink-0 ml-2 ${
+                          isActive 
+                            ? 'bg-white text-black border-black' 
+                            : darkMode 
+                              ? 'bg-[#2e1020] text-rose-200 border-[#E11D48]/40' 
+                              : 'bg-[#FFFDF5] text-black border-black'
+                        }`}>
+                          {tab.badge}
+                        </span>
+                      )}
+                      {tab.count !== undefined && (
+                        <span className={`text-xs px-2 py-0.5 rounded-full font-black shrink-0 ml-2 ${
+                          isActive 
+                            ? 'bg-white/20 text-white' 
+                            : highlightPending
+                              ? 'bg-[#FACC15] text-black border border-black'
+                              : darkMode ? 'bg-[#311122] text-rose-300' : 'bg-neutral-200 text-neutral-800'
+                        }`}>
+                          {tab.count}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
 
             <div className="pt-4 mt-4 border-t border-black/10 dark:border-white/10">
               <button
@@ -1260,11 +1293,31 @@ export default function SuperAdminPage() {
                 <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                   <div>
                     <h2 className={`text-xl font-black tracking-tight ${theme.textPrimary}`}>Profile & Club Submissions</h2>
-                    <p className={`text-xs font-medium ${theme.textSecondary} mt-0.5`}>
+                    <p className={`text-xs font-medium ${theme.textMuted} mt-0.5`}>
                       Requests submitted from Afterclass Verify &amp; Submit (Supabase <code>profile_submissions</code>).
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isRefreshingSubmissions}
+                      onClick={async () => {
+                        setIsRefreshingSubmissions(true);
+                        try {
+                          const data = await requestJson('/api/v1/admin/submissions');
+                          setProfileSubmissions(data.submissions || []);
+                          setSubmissionsError(data.error || data.note || '');
+                        } catch (err) {
+                          setSubmissionsError(err.message || 'Could not refresh submissions.');
+                        } finally {
+                          setIsRefreshingSubmissions(false);
+                        }
+                      }}
+                      className={`px-3 py-1.5 rounded-lg border-2 text-xs font-black uppercase tracking-wider cursor-pointer transition-all inline-flex items-center gap-1.5 ${theme.cardBg} ${theme.textPrimary} ${theme.border} disabled:opacity-50`}
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingSubmissions ? 'animate-spin' : ''}`} />
+                      Refresh
+                    </button>
                     {['all', 'pending', 'approved', 'rejected'].map((st) => (
                       <button
                         key={st}
@@ -1282,8 +1335,14 @@ export default function SuperAdminPage() {
                   </div>
                 </div>
 
+                {submissionsError && (
+                  <div role="alert" className="mb-4 rounded-xl border-2 border-rose-500 bg-rose-50 p-3 text-xs font-bold text-rose-900">
+                    Submissions error: {submissionsError}
+                  </div>
+                )}
+
                 {profileSubmissions.filter((s) => submissionsFilter === 'all' || s.status === submissionsFilter).length === 0 ? (
-                  <div className={`rounded-xl border-2 border-dashed ${theme.border} p-8 text-center text-sm ${theme.textSecondary}`}>
+                  <div className={`rounded-xl border-2 border-dashed ${theme.border} p-8 text-center text-sm ${theme.textMuted}`}>
                     No {submissionsFilter === 'all' ? '' : submissionsFilter + ' '}submissions yet.
                   </div>
                 ) : (
@@ -1314,17 +1373,17 @@ export default function SuperAdminPage() {
                                 {sub.status || 'pending'}
                               </span>
                             </div>
-                            <p className={`text-xs font-semibold ${theme.textSecondary}`}>
+                            <p className={`text-xs font-semibold ${theme.textMuted}`}>
                               {sub.name} {sub.role ? `· ${sub.role}` : ''} {sub.category ? `· ${sub.category}` : ''}
                             </p>
                             {sub.tagline && (
-                              <p className={`text-xs italic ${theme.textSecondary}`}>&ldquo;{sub.tagline}&rdquo;</p>
+                              <p className={`text-xs italic ${theme.textMuted}`}>&ldquo;{sub.tagline}&rdquo;</p>
                             )}
                             {sub.description && (
                               <p className={`text-xs ${theme.textPrimary} leading-relaxed`}>{sub.description}</p>
                             )}
                             {(sub.open_roles || sub.members_count != null || sub.avatar || sub.whatsapp_group) && (
-                              <div className={`flex flex-wrap gap-3 text-[11px] font-semibold ${theme.textSecondary}`}>
+                              <div className={`flex flex-wrap gap-3 text-[11px] font-semibold ${theme.textMuted}`}>
                                 {sub.avatar && <span>Icon: {sub.avatar}</span>}
                                 {sub.open_roles && <span>Recruiting: {sub.open_roles}</span>}
                                 {sub.members_count != null && <span>Members: {sub.members_count}</span>}
@@ -1336,7 +1395,7 @@ export default function SuperAdminPage() {
                               </div>
                             )}
                             {(sub.event_date || sub.event_time || sub.event_venue || sub.event_badge) && (
-                              <div className={`flex flex-wrap gap-3 text-[11px] font-semibold ${theme.textSecondary}`}>
+                              <div className={`flex flex-wrap gap-3 text-[11px] font-semibold ${theme.textMuted}`}>
                                 {sub.event_badge && <span>Badge: {sub.event_badge}</span>}
                                 {sub.event_date && <span>Date: {sub.event_date}</span>}
                                 {sub.event_time && <span>Time: {sub.event_time}</span>}
@@ -1344,7 +1403,12 @@ export default function SuperAdminPage() {
                               </div>
                             )}
                             {sub.price_range && (
-                              <p className={`text-[11px] font-bold ${theme.textSecondary}`}>Price Range: {sub.price_range}</p>
+                              <p className={`text-[11px] font-bold ${theme.textMuted}`}>Price Range: {sub.price_range}</p>
+                            )}
+                            {sub.website_url && (
+                              <a href={sub.website_url} target="_blank" rel="noopener noreferrer" className="inline-block text-[11px] font-bold text-[#E11D48] underline break-all">
+                                {sub.website_url}
+                              </a>
                             )}
                             {(sub.cover_image_url || sub.logo_url) && (
                               <div className="flex flex-wrap items-center gap-3 pt-1.5">
@@ -1366,8 +1430,9 @@ export default function SuperAdminPage() {
                                 )}
                               </div>
                             )}
-                            <div className={`flex flex-wrap gap-3 text-[11px] font-semibold ${theme.textSecondary}`}>
+                            <div className={`flex flex-wrap gap-3 text-[11px] font-semibold ${theme.textMuted}`}>
                               {sub.whatsapp && <span>WhatsApp: {sub.whatsapp}</span>}
+                              {sub.email && <span>Email: {sub.email}</span>}
                               {sub.instagram && <span>IG: {sub.instagram}</span>}
                             </div>
                           </div>
@@ -1424,12 +1489,191 @@ export default function SuperAdminPage() {
                                 Reject
                               </button>
                             )}
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (!window.confirm(`Permanently delete "${sub.organization || sub.name}" from Supabase?`)) return;
+                                try {
+                                  await requestJson(`/api/v1/admin/submissions/${sub.id}`, { method: 'DELETE' });
+                                  setProfileSubmissions((prev) => prev.filter((item) => item.id !== sub.id));
+                                  showToast(`Deleted ${sub.organization || sub.name}`);
+                                } catch (err) {
+                                  showToast(err.message || 'Could not delete submission.');
+                                }
+                              }}
+                              className="p-1.5 rounded-lg bg-white hover:bg-rose-50 text-rose-700 border-2 border-black cursor-pointer"
+                              aria-label="Delete submission"
+                              title="Delete from Supabase"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
                           </div>
                         </div>
                       ))}
                   </div>
                 )}
               </div>
+            </section>
+          )}
+
+          {activeTab === 'dhanda' && (
+            <section className="space-y-6">
+              <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-2 ${theme.border} ${theme.cardBg} p-6 rounded-2xl ${theme.shadow}`}>
+                <div>
+                  <h1 className="text-2xl font-black font-arc-display uppercase">Dhanda Listings</h1>
+                  <p className={`text-sm ${theme.textMuted} font-medium mt-1`}>
+                    Preview every submitted student business exactly as it appears on Afterclass.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isRefreshingSubmissions}
+                    onClick={async () => {
+                      setIsRefreshingSubmissions(true);
+                      try {
+                        const data = await requestJson('/api/v1/admin/submissions');
+                        setProfileSubmissions(data.submissions || []);
+                        setSubmissionsError(data.error || data.note || '');
+                      } catch (err) {
+                        setSubmissionsError(err.message || 'Could not refresh Dhanda submissions.');
+                      } finally {
+                        setIsRefreshingSubmissions(false);
+                      }
+                    }}
+                    className={`px-3 py-1.5 rounded-lg border-2 text-xs font-black uppercase tracking-wider cursor-pointer transition-all inline-flex items-center gap-1.5 ${theme.cardBg} ${theme.textPrimary} ${theme.border} disabled:opacity-50`}
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingSubmissions ? 'animate-spin' : ''}`} />
+                    Refresh
+                  </button>
+                  <div className={`text-xs font-bold border-2 ${theme.border} px-3 py-1.5 rounded-xl ${theme.subCardBg} ${theme.shadowSm}`}>
+                    {profileSubmissions.filter((s) => (s.profile_type || '').toLowerCase() === 'dhanda').length} Dhanda Submissions
+                  </div>
+                </div>
+              </div>
+
+              {submissionsError && (
+                <div role="alert" className="rounded-xl border-2 border-rose-500 bg-rose-50 p-3 text-xs font-bold text-rose-900">
+                  Dhanda error: {submissionsError}
+                </div>
+              )}
+
+              {profileSubmissions.filter((s) => (s.profile_type || '').toLowerCase() === 'dhanda').length === 0 ? (
+                <div className={`rounded-xl border-2 border-dashed ${theme.border} ${theme.cardBg} p-8 text-center text-sm ${theme.textMuted}`}>
+                  No Dhanda submissions yet.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-6 gap-y-10 items-start">
+                  {profileSubmissions
+                    .filter((s) => (s.profile_type || '').toLowerCase() === 'dhanda')
+                    .filter((s) => matchesSearch(`${s.name} ${s.organization} ${s.category} ${s.description}`, searchQuery))
+                    .map((sub) => (
+                      <div key={sub.id} className="flex flex-col max-w-[320px] w-full mx-auto">
+                        <div className="w-full">
+                          <DhandaCard
+                            business={{
+                              id: sub.id,
+                              name: sub.organization || sub.name || 'Campus Venture',
+                              founder: sub.name || 'Amity Student',
+                              businessType: sub.category || 'Student Venture',
+                              category: sub.category || 'Student Business',
+                              badge: sub.status === 'approved' ? 'VERIFIED' : (sub.status || 'PENDING').toUpperCase(),
+                              icon: sub.avatar || '💼',
+                              tagline: sub.description || sub.tagline || '',
+                              description: sub.description || sub.tagline || '',
+                              priceRange: sub.price_range || 'Contact',
+                              instagram: sub.instagram || '',
+                              website: sub.website_url || '',
+                              phone: sub.whatsapp || '',
+                              image: sub.cover_image_url || sub.logo_url || '',
+                              logo: sub.logo_url || sub.cover_image_url || '',
+                              verified: sub.status === 'approved',
+                            }}
+                          />
+                        </div>
+                        <div className="relative z-10 mt-6 flex flex-wrap items-center justify-between gap-2 px-1">
+                          <span
+                            className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-md border border-black ${
+                              sub.status === 'approved'
+                                ? 'bg-emerald-200 text-emerald-950'
+                                : sub.status === 'rejected'
+                                ? 'bg-rose-200 text-rose-950'
+                                : 'bg-amber-100 text-amber-950'
+                            }`}
+                          >
+                            {sub.status || 'pending'}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            {sub.status !== 'approved' && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await requestJson(`/api/v1/admin/submissions/${sub.id}`, {
+                                      method: 'PATCH',
+                                      headers: { 'Content-Type': 'application/json' },
+                                      body: JSON.stringify({ status: 'approved' }),
+                                    });
+                                    setProfileSubmissions((prev) =>
+                                      prev.map((item) => (item.id === sub.id ? { ...item, status: 'approved' } : item))
+                                    );
+                                    showToast(`Approved ${sub.organization || sub.name}`);
+                                  } catch (err) {
+                                    showToast(err.message || 'Could not approve Dhanda.');
+                                  }
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white border-2 border-black text-[11px] font-black uppercase cursor-pointer"
+                              >
+                                Approve
+                              </button>
+                            )}
+                            {sub.status !== 'rejected' && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await requestJson(`/api/v1/admin/submissions/${sub.id}`, {
+                                      method: 'PATCH',
+                                      headers: { 'Content-Type': 'application/json' },
+                                      body: JSON.stringify({ status: 'rejected' }),
+                                    });
+                                    setProfileSubmissions((prev) =>
+                                      prev.map((item) => (item.id === sub.id ? { ...item, status: 'rejected' } : item))
+                                    );
+                                    showToast(`Rejected ${sub.organization || sub.name}`);
+                                  } catch (err) {
+                                    showToast(err.message || 'Could not reject Dhanda.');
+                                  }
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white border-2 border-black text-[11px] font-black uppercase cursor-pointer"
+                              >
+                                Reject
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (!window.confirm(`Permanently delete "${sub.organization || sub.name}" from Supabase?`)) return;
+                                try {
+                                  await requestJson(`/api/v1/admin/submissions/${sub.id}`, { method: 'DELETE' });
+                                  setProfileSubmissions((prev) => prev.filter((item) => item.id !== sub.id));
+                                  showToast(`Deleted ${sub.organization || sub.name}`);
+                                } catch (err) {
+                                  showToast(err.message || 'Could not delete Dhanda.');
+                                }
+                              }}
+                              className="p-1.5 rounded-lg bg-white hover:bg-rose-50 text-rose-700 border-2 border-black cursor-pointer"
+                              aria-label="Delete Dhanda"
+                              title="Delete from Supabase"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              )}
             </section>
           )}
 
