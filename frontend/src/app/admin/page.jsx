@@ -46,7 +46,8 @@ import {
 } from 'lucide-react';
 
 import SocialMediaHub from '../../components/SocialMediaHub';
-import MainEventCard from '../../components/MainEventCard';
+import SocialEventCard from '../../components/SocialEventCard';
+import CreatorCard from '../../components/CreatorCard';
 import DhandaCard from '../../components/DhandaCard';
 import { useApiFetch, usePortalSignOut } from '../../components/AppProviders';
 import { clerkEnabled } from '../../lib/authMode';
@@ -101,6 +102,7 @@ export default function SuperAdminPage() {
   const [adminStatus, setAdminStatus] = useState(null);
   const [profileSubmissions, setProfileSubmissions] = useState([]);
   const [submissionsFilter, setSubmissionsFilter] = useState('all');
+  const [submissionsTypeFilter, setSubmissionsTypeFilter] = useState('all');
   const [submissionsError, setSubmissionsError] = useState('');
   const [isRefreshingSubmissions, setIsRefreshingSubmissions] = useState(false);
   const [auditLogs, setAuditLogs] = useState([]);
@@ -246,7 +248,7 @@ export default function SuperAdminPage() {
       setSubmittedEvents((prev) => prev.map((ev) => (ev.id === eventId ? res.data : ev)));
       setEvents((prev) => [res.data, ...prev.filter((event) => event.id !== eventId)]);
       showToast('Event approved and is now live on the website!');
-      await refreshAudit();
+      refreshAudit().catch(() => {});
       return true;
     } catch (err) {
       showToast(err.message || 'Could not approve event');
@@ -263,7 +265,7 @@ export default function SuperAdminPage() {
       setSubmittedEvents((prev) => prev.filter((ev) => ev.id !== eventId));
       setEvents((prev) => prev.filter((event) => event.id !== eventId));
       showToast('Event removed.');
-      await refreshAudit();
+      refreshAudit().catch(() => {});
     } catch (err) {
       showToast(err.message || 'Could not remove event');
     } finally {
@@ -870,27 +872,17 @@ export default function SuperAdminPage() {
                   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, badge: 'Live' },
                   { id: 'submissions', label: 'Submissions', icon: UserCheck, count: profileSubmissions.filter((s) => s.status === 'pending').length, isPending: true },
                   { id: 'dhanda', label: 'Dhanda', icon: Layers, count: profileSubmissions.filter((s) => (s.profile_type || '').toLowerCase() === 'dhanda' && s.status === 'pending').length, isPending: true },
-                  { id: 'clubs', label: 'Clubs & Owners', icon: ShieldCheck, count: clubs.length },
-                  { id: 'events', label: 'Events Management', icon: CalendarDays, count: events.length + submittedEvents.length },
-                  { id: 'notices', label: 'Notices Broadcast', icon: BellRing, count: notices.length },
-                ],
-              },
-              {
-                label: 'Growth & Payments',
-                items: [
-                  { id: 'socials', label: 'Social Media Hub', icon: Share2 },
-                  { id: 'forms', label: 'Google Forms', icon: FileSpreadsheet, badge: `${formsList.length} active` },
-                  { id: 'razorpay', label: 'Razorpay Ledger', icon: CreditCard },
+                  { id: 'clubs', label: 'Creators', icon: ShieldCheck, count: clubs.length },
+                  { id: 'events', label: 'Events', icon: CalendarDays, count: events.length + submittedEvents.length },
+                  { id: 'notices', label: 'Notices', icon: BellRing, count: notices.length },
                 ],
               },
               {
                 label: 'System',
                 items: [
-                  { id: 'manage-admins', label: 'Manage Admin', icon: UserCheck, count: adminAccounts.length },
-                  { id: 'monitoring', label: 'Pilot & Monitoring', icon: Activity, count: adminFeedback.length },
-                  { id: 'apikeys', label: 'API Keys & Notes', icon: Key },
-                  { id: 'profile', label: 'SuperAdmin Profile', icon: UserCheck },
-                  { id: 'settings', label: 'System Settings', icon: Settings },
+                  { id: 'razorpay', label: 'Payments', icon: CreditCard },
+                  { id: 'manage-admins', label: 'Admins', icon: UserCheck, count: adminAccounts.length },
+                  { id: 'settings', label: 'Settings', icon: Settings },
                 ],
               },
             ].map((group) => (
@@ -976,7 +968,7 @@ export default function SuperAdminPage() {
               <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-2 ${theme.border} ${theme.cardBg} p-6 rounded-2xl ${theme.shadow}`}>
                 <div>
                   <h1 className="text-2xl sm:text-3xl font-black font-arc-display uppercase tracking-tight">SuperAdmin Command Hub</h1>
-                  <p className={`text-sm ${theme.textMuted} font-medium mt-1`}>Real-time overview of clubs, events, payments, and student engagement.</p>
+                  <p className={`text-sm ${theme.textMuted} font-medium mt-1`}>Real-time overview of creators, events, payments, and student engagement.</p>
                 </div>
                 <div className="flex gap-2">
                   <button 
@@ -990,8 +982,8 @@ export default function SuperAdminPage() {
                 </div>
               </div>
 
-              {/* Real Metrics KPI Grid */}
-              <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 sm:gap-4">
+              {/* Core Metrics KPI Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                 
                 {/* 1. Razorpay Volume (Net Volume) */}
                 <div className={`${darkMode ? 'bg-[#062419] border-emerald-500/50 shadow-[3px_3px_0_0_#10B981] sm:shadow-[4px_4px_0_0_#10B981]' : 'bg-[#ECFDF5] border-black shadow-[3px_3px_0_0_#059669] sm:shadow-[4px_4px_0_0_#059669]'} border-2 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between`}>
@@ -1010,35 +1002,16 @@ export default function SuperAdminPage() {
                   </div>
                 </div>
 
-                {/* 2. Stored API Keys & Credentials */}
-                <div className={`${darkMode ? 'bg-[#0c1b29] border-sky-500/50 shadow-[3px_3px_0_0_#0284C7] sm:shadow-[4px_4px_0_0_#0284C7]' : 'bg-[#F0F9FF] border-black shadow-[3px_3px_0_0_#0284C7] sm:shadow-[4px_4px_0_0_#0284C7]'} border-2 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between`}>
-                  <div className="flex items-center justify-between">
-                    <span className={`text-[10px] sm:text-xs font-black uppercase min-w-0 pr-1 leading-tight ${darkMode ? 'text-sky-300' : 'text-sky-800'}`}>Stored Secrets</span>
-                    <div className="p-1.5 sm:p-2 bg-sky-500 text-white rounded-lg sm:rounded-xl border border-black shadow-[1px_1px_0_0_#000] shrink-0">
-                      <Key className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                    </div>
-                  </div>
-                  <div className="my-2 sm:my-3">
-                    <div className={`text-[clamp(1.15rem,2.2vw,1.75rem)] font-black font-arc-display leading-tight break-words ${darkMode ? 'text-white' : 'text-sky-950'}`}>{apiKeysList.length} Keys</div>
-                    <div className="text-[10px] sm:text-xs font-bold text-sky-600 dark:text-sky-400 mt-0.5 sm:mt-1 flex items-center gap-0.5">
-                      <ShieldCheck className="w-3 h-3 sm:w-3.5 sm:h-3.5" /> Superadmin only
-                    </div>
-                  </div>
-                  <div className={`text-[10px] sm:text-xs font-semibold border-t pt-1.5 sm:pt-2 truncate ${darkMode ? 'border-sky-700/50 text-sky-200/80' : 'border-sky-200 text-sky-700'}`}>
-                    Encrypted at rest
-                  </div>
-                </div>
-
-                {/* 2. Registered Clubs */}
+                {/* 2. Registered Creators */}
                 <div className={`${darkMode ? 'bg-[#2b1900] border-amber-500/50 shadow-[3px_3px_0_0_#F59E0B] sm:shadow-[4px_4px_0_0_#F59E0B]' : 'bg-[#FFFBEB] border-black shadow-[3px_3px_0_0_#D97706] sm:shadow-[4px_4px_0_0_#D97706]'} border-2 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between`}>
                   <div className="flex items-center justify-between">
-                    <span className={`text-[10px] sm:text-xs font-black uppercase min-w-0 pr-1 leading-tight ${darkMode ? 'text-amber-300' : 'text-amber-800'}`}>Active Clubs</span>
+                    <span className={`text-[10px] sm:text-xs font-black uppercase min-w-0 pr-1 leading-tight ${darkMode ? 'text-amber-300' : 'text-amber-800'}`}>Active Creators</span>
                     <div className="p-1.5 sm:p-2 bg-amber-500 text-black rounded-lg sm:rounded-xl border border-black shadow-[1px_1px_0_0_#000] shrink-0">
                       <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                   </div>
                   <div className="my-2 sm:my-3">
-                    <div className={`text-[clamp(1.15rem,2.2vw,1.75rem)] font-black font-arc-display leading-tight break-words ${darkMode ? 'text-white' : 'text-amber-950'}`}>{clubs.length} Clubs</div>
+                    <div className={`text-[clamp(1.15rem,2.2vw,1.75rem)] font-black font-arc-display leading-tight break-words ${darkMode ? 'text-white' : 'text-amber-950'}`}>{clubs.length} Creators</div>
                     <div className={`text-[10px] sm:text-xs font-bold mt-0.5 sm:mt-1 truncate ${darkMode ? 'text-amber-300' : 'text-amber-700'}`}>
                       Database records
                     </div>
@@ -1048,22 +1021,30 @@ export default function SuperAdminPage() {
                   </div>
                 </div>
 
-                {/* 3. Google Forms */}
-                <div className={`${darkMode ? 'bg-[#0f172a] border-indigo-500/50 shadow-[3px_3px_0_0_#6366F1] sm:shadow-[4px_4px_0_0_#6366F1]' : 'bg-[#EEF2FF] border-black shadow-[3px_3px_0_0_#4F46E5] sm:shadow-[4px_4px_0_0_#4F46E5]'} border-2 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between`}>
+                {/* 3. Active Dhanda */}
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('dhanda')}
+                  className={`text-left cursor-pointer hover:-translate-y-0.5 transition-transform ${darkMode ? 'bg-[#1a1033] border-violet-500/50 shadow-[3px_3px_0_0_#8B5CF6] sm:shadow-[4px_4px_0_0_#8B5CF6]' : 'bg-[#F5F3FF] border-black shadow-[3px_3px_0_0_#7C3AED] sm:shadow-[4px_4px_0_0_#7C3AED]'} border-2 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between`}
+                >
                   <div className="flex items-center justify-between">
-                    <span className={`text-[10px] sm:text-xs font-black uppercase min-w-0 pr-1 leading-tight ${darkMode ? 'text-indigo-300' : 'text-indigo-800'}`}>Google Forms</span>
-                    <div className="p-1.5 sm:p-2 bg-indigo-600 text-white rounded-lg sm:rounded-xl border border-black shadow-[1px_1px_0_0_#000] shrink-0">
-                      <FileSpreadsheet className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                    <span className={`text-[10px] sm:text-xs font-black uppercase min-w-0 pr-1 leading-tight ${darkMode ? 'text-violet-300' : 'text-violet-800'}`}>Active Dhanda</span>
+                    <div className="p-1.5 sm:p-2 bg-violet-600 text-white rounded-lg sm:rounded-xl border border-black shadow-[1px_1px_0_0_#000] shrink-0">
+                      <Layers className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                   </div>
                   <div className="my-2 sm:my-3">
-                    <div className={`text-[clamp(1.15rem,2.2vw,1.75rem)] font-black font-arc-display leading-tight break-words ${darkMode ? 'text-white' : 'text-neutral-900'}`}>{formsList.length} Active</div>
-                    <div className={`text-[10px] sm:text-xs font-bold mt-0.5 sm:mt-1 ${darkMode ? 'text-indigo-300' : 'text-indigo-700'}`}>Recruitment & Stalls</div>
+                    <div className={`text-[clamp(1.15rem,2.2vw,1.75rem)] font-black font-arc-display leading-tight break-words ${darkMode ? 'text-white' : 'text-violet-950'}`}>
+                      {profileSubmissions.filter((s) => (s.profile_type || '').toLowerCase() === 'dhanda' && s.status === 'approved').length} Live
+                    </div>
+                    <div className={`text-[10px] sm:text-xs font-bold mt-0.5 sm:mt-1 truncate ${darkMode ? 'text-violet-300' : 'text-violet-700'}`}>
+                      {profileSubmissions.filter((s) => (s.profile_type || '').toLowerCase() === 'dhanda' && s.status === 'pending').length} pending review
+                    </div>
                   </div>
-                  <div className={`text-[10px] sm:text-xs font-semibold border-t pt-1.5 sm:pt-2 truncate ${darkMode ? 'border-indigo-700/50 text-indigo-200/80' : 'border-indigo-200 text-indigo-700'}`}>
-                    Linked form URLs
+                  <div className={`text-[10px] sm:text-xs font-semibold border-t pt-1.5 sm:pt-2 truncate ${darkMode ? 'border-violet-700/50 text-violet-200/80' : 'border-violet-200 text-violet-700'}`}>
+                    Click to manage →
                   </div>
-                </div>
+                </button>
 
                 {/* 4. Live Campus Notices */}
                 <div className={`${darkMode ? 'bg-[#290812] border-rose-500/50 shadow-[3px_3px_0_0_#F43F5E] sm:shadow-[4px_4px_0_0_#F43F5E]' : 'bg-[#FFF1F2] border-black shadow-[3px_3px_0_0_#E11D48] sm:shadow-[4px_4px_0_0_#E11D48]'} border-2 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between`}>
@@ -1085,204 +1066,6 @@ export default function SuperAdminPage() {
                 </div>
 
               </div>
-
-              {/* Desktop Side-by-Side: Instagram Post Performance & Scraper Velocity (Left) + Google Forms (Right) */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                
-                {/* Instagram Live Post Analytics & Reach Velocity (7 Cols on desktop) */}
-                <div className={`lg:col-span-7 border-2 ${theme.border} ${theme.cardBg} p-5 sm:p-6 rounded-2xl ${theme.shadow} flex flex-col justify-between`}>
-                  <div>
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-[10px] font-black uppercase tracking-wider bg-gradient-to-r from-pink-500 via-rose-500 to-amber-500 text-white px-2 py-0.5 rounded border border-black shadow-[1px_1px_0_0_#000]">
-                            SAVED POSTS
-                          </span>
-                          <span className="text-[10px] font-mono text-emerald-600 font-bold flex items-center gap-1">
-                            <span className="w-2 h-2 rounded-full bg-neutral-400" /> Saved Posts
-                          </span>
-                        </div>
-                        <h2 className="text-base sm:text-lg font-black font-arc-display flex items-center gap-2 mt-1">
-                          <Share2 className="w-5 h-5 text-[#E11D48]" />
-                          Saved Instagram Posts
-                        </h2>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={handleSyncInstagramPosts}
-                          disabled={isSyncingPosts}
-                          className="bg-[#E11D48] text-white text-[11px] font-black px-3 py-1.5 rounded-xl border-2 border-black shadow-[2px_2px_0_0_#000] hover:bg-[#881337] transition-all flex items-center gap-1.5 disabled:opacity-50"
-                        >
-                          <RefreshCw className={`w-3.5 h-3.5 ${isSyncingPosts ? 'animate-spin' : ''}`} />
-                          <span>{isSyncingPosts ? 'Refreshing...' : 'Refresh Posts'}</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Posts Cards Grid with Date, Views, Likes, Shares */}
-                    <div className="space-y-3 my-2">
-                      {instagramPosts.length === 0 && <p className={`text-sm ${theme.muted} py-6 text-center`}>No saved Instagram posts yet. Publish an image from Social Hub.</p>}
-                      {instagramPosts.map((post, idx) => (
-                        <div 
-                          key={post.id || idx}
-                          className={`p-3 rounded-xl border-2 ${theme.border} ${theme.subCardBg} ${theme.shadowSm} flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:translate-x-0.5 transition-transform`}
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2 mb-1">
-                              <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded border border-black bg-black text-white">
-                                {post.date_posted}
-                              </span>
-                              <span className="text-[11px] font-mono text-neutral-600 truncate">
-                                {post.id}
-                              </span>
-                            </div>
-                            <p className="text-xs font-bold text-neutral-900 line-clamp-1">
-                              {post.caption}
-                            </p>
-                          </div>
-
-                          {/* Stats Badges: Views, Likes, Shares */}
-                          <div className="flex flex-wrap items-center gap-2 min-w-0">
-                            <div className="flex items-center gap-1 bg-sky-50 text-sky-800 border border-sky-300 px-2 py-1 rounded-lg text-xs font-black" title="Total Views">
-                              <Eye className="w-3.5 h-3.5" />
-                              <span>{Number(post.views).toLocaleString()}</span>
-                            </div>
-                            <div className="flex items-center gap-1 bg-rose-50 text-rose-800 border border-rose-300 px-2 py-1 rounded-lg text-xs font-black" title="Total Likes">
-                              <Heart className="w-3.5 h-3.5 fill-rose-500 text-rose-500" />
-                              <span>{Number(post.likes).toLocaleString()}</span>
-                            </div>
-                            <div className="flex items-center gap-1 bg-emerald-50 text-emerald-800 border border-emerald-300 px-2 py-1 rounded-lg text-xs font-black" title="Total Shares">
-                              <Share className="w-3.5 h-3.5 text-emerald-600" />
-                              <span>{Number(post.shares).toLocaleString()}</span>
-                            </div>
-                            {post.permalink && (
-                              <a
-                                href={post.permalink}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="p-1.5 rounded-lg border-2 border-black bg-[#E11D48] text-white hover:bg-[#881337] transition-colors shadow-[1px_1px_0_0_#000]"
-                                title="View Post on Instagram"
-                              >
-                                <ExternalLink className="w-3.5 h-3.5" />
-                              </a>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Aggregated Totals Footer */}
-                  <div className="grid grid-cols-3 gap-2 pt-4 border-t border-black/10 dark:border-white/10 text-center">
-                    <div className={`p-2 rounded-xl border ${theme.border} ${theme.subCardBg}`}>
-                      <div className="text-sm sm:text-base font-black font-arc-display text-sky-600">
-                        {instagramPosts.reduce((acc, p) => acc + (p.views || 0), 0).toLocaleString()}
-                      </div>
-                      <div className={`text-[9px] font-bold ${theme.textMuted} uppercase`}>Total Views</div>
-                    </div>
-                    <div className={`p-2 rounded-xl border ${theme.border} ${theme.subCardBg}`}>
-                      <div className="text-sm sm:text-base font-black font-arc-display text-rose-600">
-                        {instagramPosts.reduce((acc, p) => acc + (p.likes || 0), 0).toLocaleString()}
-                      </div>
-                      <div className={`text-[9px] font-bold ${theme.textMuted} uppercase`}>Total Likes</div>
-                    </div>
-                    <div className={`p-2 rounded-xl border ${theme.border} ${theme.subCardBg}`}>
-                      <div className="text-sm sm:text-base font-black font-arc-display text-emerald-600">
-                        {instagramPosts.reduce((acc, p) => acc + (p.shares || 0), 0).toLocaleString()}
-                      </div>
-                      <div className={`text-[9px] font-bold ${theme.textMuted} uppercase`}>Total Shares</div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Connected Google Forms Card (5 Cols on desktop - Right Beside Weekly Chart) */}
-                <div className={`lg:col-span-5 ${theme.cardBg} border-2 ${theme.border} rounded-2xl p-5 sm:p-6 ${theme.shadow} flex flex-col justify-between`}>
-                  <div>
-                    <div className="flex items-center justify-between mb-3">
-                      <h2 className="text-base sm:text-lg font-black font-arc-display flex items-center gap-2">
-                        <FileSpreadsheet className="w-5 h-5 text-[#E11D48]" />
-                        Active Google Forms
-                      </h2>
-                      <button 
-                        type="button"
-                        onClick={() => setActiveTab('forms')}
-                        className="text-xs font-bold text-[#E11D48] hover:underline"
-                      >
-                        All Forms →
-                      </button>
-                    </div>
-
-                    {formsList.length === 0 ? (
-                      <div className={`border-2 border-dashed ${theme.itemBorder} rounded-xl p-6 text-center my-2`}>
-                        <FileSpreadsheet className="w-7 h-7 text-neutral-400 mx-auto mb-1.5" />
-                        <p className={`text-xs ${theme.textMuted} font-bold`}>No Google Forms registered yet.</p>
-                        <button
-                          type="button"
-                          onClick={() => { setActiveTab('forms'); setShowCreateFormModal(true); }}
-                          className="mt-2.5 bg-[#E11D48] text-white text-xs font-bold px-3 py-1.5 rounded-xl border border-black shadow-[2px_2px_0_0_#000]"
-                        >
-                          + Link Google Form
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="space-y-2.5 my-2">
-                        {formsList.slice(0, 3).map((f) => (
-                          <div key={f.id} className={`border-2 ${theme.border} rounded-xl p-3 ${theme.subCardBg} flex items-center justify-between gap-2 ${theme.shadowSm}`}>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5">
-                                <span className="font-extrabold text-xs truncate">{f.title}</span>
-                                <span className={`text-[10px] ${darkMode ? 'bg-[#311122] text-rose-200 border-[#E11D48]/40' : 'bg-neutral-200 text-black border-black'} font-bold px-1.5 py-0.2 rounded border shrink-0`}>
-                                  {f.category}
-                                </span>
-                              </div>
-                              <div className={`text-[11px] ${theme.textMuted} font-mono mt-0.5 truncate`}>{f.google_form_url}</div>
-                            </div>
-                            <a
-                              href={f.google_form_url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className={`text-xs font-bold ${theme.buttonOutline} border-2 p-1.5 rounded-lg ${theme.shadowSm} shrink-0 hover:bg-[#E11D48] hover:text-white transition-colors`}
-                              title="Open Live Form"
-                            >
-                              <ExternalLink className="w-3.5 h-3.5" />
-                            </a>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="pt-2 border-t border-black/10 dark:border-white/10 flex items-center justify-between">
-                    <span className={`text-[11px] ${theme.textMuted} font-bold`}>{formsList.length} Active Forms</span>
-                    <button
-                      type="button"
-                      onClick={() => setShowCreateFormModal(true)}
-                      className="text-xs font-black text-[#E11D48] hover:underline flex items-center gap-1"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Link New Form</span>
-                    </button>
-                  </div>
-                </div>
-
-              </div>
-
-              {/* Social Publishing Shortcut */}
-              <button
-                type="button"
-                onClick={() => setActiveTab('socials')}
-                className={`${theme.cardBg} border-2 ${theme.border} rounded-2xl p-6 ${theme.shadow} flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-left`}
-              >
-                <div className="flex items-start gap-4 min-w-0">
-                  <span className="w-12 h-12 shrink-0 rounded-xl bg-[#E11D48] text-white border-2 border-black flex items-center justify-center"><Share2 className="w-5 h-5" /></span>
-                  <div className="min-w-0">
-                    <h2 className="text-lg font-black font-arc-display">Create a social broadcast</h2>
-                    <p className={`text-sm ${theme.textMuted} mt-1`}>Publish to X, Threads, LinkedIn, and Reddit together, or create a separate Instagram image post.</p>
-                  </div>
-                </div>
-                <span className="shrink-0 inline-flex items-center gap-2 text-sm font-black text-[#E11D48]">Open Social Hub <ArrowUpRight className="w-4 h-4" /></span>
-              </button>
             </div>
           )}
 
@@ -1292,7 +1075,7 @@ export default function SuperAdminPage() {
               <div className={`rounded-2xl border-2 ${theme.border} ${theme.cardBg} p-5 ${theme.shadow}`}>
                 <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                   <div>
-                    <h2 className={`text-xl font-black tracking-tight ${theme.textPrimary}`}>Profile & Club Submissions</h2>
+                    <h2 className={`text-xl font-black tracking-tight ${theme.textPrimary}`}>Submissions</h2>
                     <p className={`text-xs font-medium ${theme.textMuted} mt-0.5`}>
                       Requests submitted from Afterclass Verify &amp; Submit (Supabase <code>profile_submissions</code>).
                     </p>
@@ -1335,6 +1118,29 @@ export default function SuperAdminPage() {
                   </div>
                 </div>
 
+                {/* Type Filter Pills: All / Creator / Event / Dhanda */}
+                <div className="flex flex-wrap items-center gap-2 mb-4">
+                  {[
+                    { id: 'all', label: 'All Types' },
+                    { id: 'club', label: 'Creators' },
+                    { id: 'event', label: 'Events' },
+                    { id: 'dhanda', label: 'Dhanda' },
+                  ].map((tp) => (
+                    <button
+                      key={tp.id}
+                      type="button"
+                      onClick={() => setSubmissionsTypeFilter(tp.id)}
+                      className={`px-3 py-1 rounded-full border-2 text-[11px] font-black uppercase tracking-wider cursor-pointer transition-all ${
+                        submissionsTypeFilter === tp.id
+                          ? 'bg-black text-[#FEF08A] border-black'
+                          : `${theme.cardBg} ${theme.textPrimary} border-black/30 hover:border-black`
+                      }`}
+                    >
+                      {tp.label}
+                    </button>
+                  ))}
+                </div>
+
                 {submissionsError && (
                   <div role="alert" className="mb-4 rounded-xl border-2 border-rose-500 bg-rose-50 p-3 text-xs font-bold text-rose-900">
                     Submissions error: {submissionsError}
@@ -1349,17 +1155,18 @@ export default function SuperAdminPage() {
                   <div className="space-y-3">
                     {profileSubmissions
                       .filter((s) => submissionsFilter === 'all' || s.status === submissionsFilter)
+                      .filter((s) => submissionsTypeFilter === 'all' || (s.profile_type || 'club').toLowerCase() === submissionsTypeFilter)
                       .filter((s) => matchesSearch(`${s.name} ${s.organization} ${s.role} ${s.category} ${s.profile_type}`, searchQuery))
                       .map((sub) => (
                         <div
                           key={sub.id}
-                          className={`rounded-xl border-2 ${theme.border} ${theme.cardBg} p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4`}
+                          className={`rounded-xl border-2 ${theme.border} ${theme.cardBg} p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3`}
                         >
-                          <div className="min-w-0 space-y-1">
+                          <div className="min-w-0 space-y-0.5">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className={`font-black text-base ${theme.textPrimary}`}>{sub.organization || sub.name}</span>
+                              <span className={`font-black text-sm ${theme.textPrimary}`}>{sub.organization || sub.name}</span>
                               <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-md border border-black bg-[#FEF08A] text-[#881337]">
-                                {sub.profile_type || 'leader'}
+                                {(sub.profile_type || '').toLowerCase() === 'club' ? 'creator' : (sub.profile_type || 'creator')}
                               </span>
                               <span
                                 className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-md border border-black ${
@@ -1563,12 +1370,12 @@ export default function SuperAdminPage() {
                   No Dhanda submissions yet.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-6 gap-y-10 items-start">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-6 items-start">
                   {profileSubmissions
                     .filter((s) => (s.profile_type || '').toLowerCase() === 'dhanda')
                     .filter((s) => matchesSearch(`${s.name} ${s.organization} ${s.category} ${s.description}`, searchQuery))
                     .map((sub) => (
-                      <div key={sub.id} className="flex flex-col max-w-[320px] w-full mx-auto">
+                      <div key={sub.id} className="flex flex-col max-w-[300px] w-full mx-auto">
                         <div className="w-full">
                           <DhandaCard
                             business={{
@@ -1684,11 +1491,11 @@ export default function SuperAdminPage() {
             <div className="space-y-6">
               <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-2 ${theme.border} ${theme.cardBg} p-6 rounded-2xl ${theme.shadow}`}>
                 <div>
-                  <h1 className="text-2xl font-black font-arc-display uppercase">Club & Owner Administration</h1>
-                  <p className={`text-sm ${theme.textMuted} font-medium mt-1`}>Manage verified clubs, reassign student leads, and update recruiting statuses.</p>
+                  <h1 className="text-2xl font-black font-arc-display uppercase">Creators Administration</h1>
+                  <p className={`text-sm ${theme.textMuted} font-medium mt-1`}>Manage verified creators, review Instagram handles, and update statuses.</p>
                 </div>
                 <div className={`text-xs font-bold border-2 ${theme.border} px-3 py-1.5 rounded-xl ${theme.subCardBg} ${theme.shadowSm}`}>
-                  {clubs.length} Registered Clubs
+                  {clubs.length} Registered Creators
                 </div>
               </div>
 
@@ -1706,59 +1513,45 @@ export default function SuperAdminPage() {
 
               {query && filteredClubs.length === 0 && <p className={`text-sm ${theme.textMuted}`}>No clubs match this search.</p>}
 
-              {submittedEvents.length === 0 ? (
-                <div className={`${theme.cardBg} border-2 ${theme.border} rounded-2xl p-8 text-center text-sm ${theme.textMuted}`}>
-                  No club event submissions yet. Events submitted from the Club Leader Portal will appear here for approval.
+              {/* Creator Cards Preview */}
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-lg font-black font-arc-display uppercase">
+                    Creator Cards ({filteredClubs.length})
+                  </h2>
+                  <span className="text-xs font-bold opacity-70">
+                    Exact preview as shown on Afterclass
+                  </span>
                 </div>
-              ) : (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-lg font-black font-arc-display uppercase">
-                      Club Submissions ({submittedEvents.length})
-                    </h2>
-                    <span className="text-xs font-bold opacity-70">
-                      Approve pending events to publish them live on the website
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-                    {submittedEvents.map((ev) => (
-                      <div key={ev.id} className="space-y-3">
-                        <MainEventCard event={ev} />
-                        <div className="flex items-center gap-2.5 max-w-[400px] mx-auto px-1">
-                          <span className={`px-3 py-1.5 rounded-xl border-2 border-black text-[11px] font-black uppercase inline-flex items-center gap-1.5 ${ev.status === 'approved' ? 'bg-emerald-500 text-white' : ev.status === 'rejected' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-900'}`}>
-                            {ev.status === 'approved' ? <><CheckCircle2 size={14} /> Live</> : ev.status === 'rejected' ? <><AlertCircle size={14} /> Rejected</> : <><Clock size={14} /> Pending</>}
-                          </span>
-                          <button type="button" onClick={() => setEditEvent({ id: ev.id, title: ev.title || '', description: ev.description || '', organizer: ev.organizer || '', date: ev.date || '', time: ev.time || '', location: ev.location || '', redirectUrl: ev.redirectUrl || '', image: ev.image || '', badge: ev.badge || 'CAMPUS EVENT', accentColor: ev.accentColor || '#E11D48' })} className="rounded-lg border-2 border-black px-3 py-2 text-xs font-black">Edit</button>
-                          {ev.status !== 'approved' && (
-                            <button
-                              type="button"
-                              disabled={pendingAction === `approve:${ev.id}`}
-                              onClick={() => approveSubmittedEvent(ev.id)}
-                              className="flex-1 py-2 px-3 rounded-xl border-2 border-black bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-black shadow-[2px_2px_0px_#000] cursor-pointer inline-flex items-center justify-center gap-1.5 transition-colors"
-                            >
-                              <CheckCircle2 size={14} />
-                              {pendingAction === `approve:${ev.id}` ? 'Approving...' : 'Approve & Go Live'}
-                            </button>
-                          )}
-                          {ev.status !== 'approved' && <button type="button" onClick={async () => { if (await approveSubmittedEvent(ev.id)) setSocialDraftEvent(ev); }} className="rounded-xl border-2 border-black bg-[#7E22CE] px-3 py-2 text-xs font-black text-white">Approve & Broadcast to Socials</button>}
-                          {ev.status !== 'approved' && <button type="button" onClick={() => { setRejectingEvent(ev); setRejectReason('Needs updates before publishing.'); }} className="rounded-xl border-2 border-black bg-amber-300 px-3 py-2 text-xs font-black text-black">Reject</button>}
-                          <button
-                            type="button"
-                            disabled={pendingAction === `delete-evt:${ev.id}`}
-                            onClick={() => deleteSubmittedEvent(ev.id)}
-                            aria-label="Delete event"
-                            title="Delete event"
-                            className="ml-auto w-9 h-9 rounded-full border-2 border-black bg-[#E11D48] hover:bg-[#BE123C] text-white shadow-[2px_2px_0px_#000] cursor-pointer flex items-center justify-center shrink-0 transition-colors"
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        </div>
-                        {ev.status === 'rejected' && ev.rejectionReason && <p className="max-w-[400px] mx-auto text-xs font-bold text-red-700">Feedback: {ev.rejectionReason}</p>}
-                      </div>
-                    ))}
-                  </div>
+                <div className="flex flex-wrap gap-5 pt-1">
+                  <CreatorCard
+                    creator={{
+                      id: 'jethalal-das',
+                      instagram: 'jethalal.das',
+                      image: '/images/jethalal.jpg',
+                      description: 'Gada Electronics owner & part-time campus legend. Chai, jalebi-fafda, and daily chaos.',
+                      niches: ['Food', 'Vlogging', 'Comedy'],
+                      followers: 2500,
+                      verified: true,
+                    }}
+                  />
+                  {filteredClubs.map((c) => (
+                    <CreatorCard
+                      key={c.id}
+                      creator={{
+                        id: c.id,
+                        instagram: c.instagram || c.name || '',
+                        name: c.name || '',
+                        image: c.image || c.logo || '',
+                        description: c.description || c.tagline || '',
+                        niches: Array.isArray(c.tags) ? c.tags : (c.category ? [c.category] : []),
+                        followers: c.membersCount ?? c.members_count ?? 0,
+                        verified: Boolean(c.verified),
+                      }}
+                    />
+                  ))}
                 </div>
-              )}
+              </div>
 
               {/* 3 CARDS PER ROW - 2 columns on mobile */}
               <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-6">
@@ -1834,7 +1627,7 @@ export default function SuperAdminPage() {
                     Provision portal accounts and manage access from live backend records.
                   </p>
                 </div>
-                <button type="button" onClick={() => { setCreatedCredentials(null); setShowAccountModal(true); }} className="inline-flex items-center justify-center gap-2 rounded-xl border-2 border-black bg-[#E11D48] px-4 py-2.5 text-sm font-black text-white"><Plus size={16} /> Create account</button>
+                <button type="button" onClick={() => { setCreatedCredentials(null); setShowAccountModal(true); }} className="inline-flex items-center justify-center gap-2 rounded-xl border-2 border-black bg-[#E11D48] hover:bg-[#BE123C] px-4 py-2.5 text-sm font-black text-white shadow-[3px_3px_0_0_#000] transition-all cursor-pointer shrink-0"><Plus size={16} /> Create account</button>
               </div>
 
               <section className={`${theme.cardBg} border-2 ${theme.border} rounded-2xl p-5 space-y-4`}>
@@ -1850,7 +1643,7 @@ export default function SuperAdminPage() {
               {showAccountModal && <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Create portal account"><form onSubmit={createAdminAccount} className={`max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border-2 ${theme.border} ${theme.cardBg} p-5 sm:p-7 space-y-4`}>
                 <div className="flex items-center justify-between"><h2 className="text-xl font-black">Create portal account</h2><button type="button" onClick={() => setShowAccountModal(false)} aria-label="Close" className="rounded-lg p-2"><X size={18} /></button></div>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="text-xs font-bold">Role<select value={accountForm.role} onChange={(e) => setAccountForm({ ...accountForm, role: e.target.value })} className={`mt-1 w-full rounded-lg border-2 ${theme.border} p-2 text-sm ${theme.inputBg}`}><option value="club_lead">Club Leader</option><option value="dhanda_vendor">Dhanda Owner</option></select></label>
+                  <label className="text-xs font-bold">Role<select value={accountForm.role} onChange={(e) => setAccountForm({ ...accountForm, role: e.target.value })} className={`mt-1 w-full rounded-lg border-2 ${theme.border} p-2 text-sm ${theme.inputBg}`}><option value="club_lead">Creator</option><option value="dhanda_vendor">Dhanda Owner</option></select></label>
                   <label className="text-xs font-bold">Username<input required minLength={3} value={accountForm.username} onChange={(e) => setAccountForm({ ...accountForm, username: e.target.value })} className={`mt-1 w-full rounded-lg border-2 ${theme.border} p-2 text-sm ${theme.inputBg}`} /></label>
                   <label className="text-xs font-bold">Full name<input required value={accountForm.fullName} onChange={(e) => setAccountForm({ ...accountForm, fullName: e.target.value })} className={`mt-1 w-full rounded-lg border-2 ${theme.border} p-2 text-sm ${theme.inputBg}`} /></label>
                   <label className="text-xs font-bold">Email<input required type="email" value={accountForm.email} onChange={(e) => setAccountForm({ ...accountForm, email: e.target.value })} className={`mt-1 w-full rounded-lg border-2 ${theme.border} p-2 text-sm ${theme.inputBg}`} /></label>
@@ -1863,28 +1656,28 @@ export default function SuperAdminPage() {
               </form></div>}
               {createdCredentials && <section className="rounded-2xl border-2 border-emerald-600 bg-emerald-50 p-5 text-emerald-950"><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-black">Temporary credentials</h2><p className="mt-1 text-sm">{createdCredentials.account.username} · {createdCredentials.account.email}</p><p className="font-mono text-sm">Password: {createdCredentials.password}</p><p className="mt-2 text-xs">Copy and share this one-time password with the account owner.</p></div><button type="button" onClick={() => navigator.clipboard?.writeText(`Username: ${createdCredentials.account.username}\nPassword: ${createdCredentials.password}`)} className="rounded-lg border-2 border-emerald-800 px-3 py-2 text-xs font-black">Copy credentials</button></div></section>}
 
-              {/* Section 1: Club Admins */}
+              {/* Section 1: Creator Admins */}
               <div className="space-y-4">
                 <h2 className="text-xl font-black font-arc-display flex items-center gap-2">
-                  <ShieldCheck className="w-5 h-5 text-[#E11D48]" /> Club Admins ({clubAdmins.length})
+                  <ShieldCheck className="w-5 h-5 text-[#E11D48]" /> Creator Admins ({clubAdmins.length})
                 </h2>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {clubAdmins.map((adm) => (
-                    <div key={adm.id} className={`${theme.cardBg} border-2 ${theme.border} rounded-2xl p-5 ${theme.shadow} space-y-3`}>
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <h3 className="font-arc-display text-lg font-black">{adm.name}</h3>
-                          <p className="text-xs font-bold text-[#E11D48]">{adm.club}</p>
+                    <div key={adm.id} className={`${theme.cardBg} border-2 ${theme.border} rounded-2xl p-4 sm:p-5 ${theme.shadow} space-y-3 min-w-0 overflow-hidden`}>
+                      <div className="flex items-start justify-between gap-2 min-w-0">
+                        <div className="min-w-0">
+                          <h3 className="font-arc-display text-lg font-black truncate">{adm.name}</h3>
+                          <p className="text-xs font-bold text-[#E11D48] truncate">{adm.club}</p>
                         </div>
-                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase border border-black ${adm.status === 'Active' ? 'bg-emerald-500 text-white' : 'bg-amber-300 text-black'}`}>
+                        <span className={`shrink-0 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase border border-black ${adm.status === 'Active' ? 'bg-emerald-500 text-white' : 'bg-amber-300 text-black'}`}>
                           {adm.status}
                         </span>
                       </div>
-                      <div className={`grid grid-cols-2 gap-2 text-xs ${theme.subCardBg} border border-black/15 rounded-xl p-3`}>
-                        <div><span className="opacity-60 block text-[10px] uppercase font-black">Phone</span><span className="font-bold">{adm.phone}</span></div>
-                        <div><span className="opacity-60 block text-[10px] uppercase font-black">Email</span><span className="font-bold truncate block">{adm.email}</span></div>
-                        <div><span className="opacity-60 block text-[10px] uppercase font-black">Instagram</span><span className="font-bold">{adm.instagram}</span></div>
-                        <div><span className="opacity-60 block text-[10px] uppercase font-black">Dept & Batch</span><span className="font-bold">{adm.department} · {adm.batch}</span></div>
+                      <div className={`grid grid-cols-2 gap-2.5 text-xs ${theme.subCardBg} border border-black/15 rounded-xl p-3`}>
+                        <div className="min-w-0"><span className="opacity-60 block text-[10px] uppercase font-black">Phone</span><span className="font-bold truncate block">{adm.phone || '—'}</span></div>
+                        <div className="min-w-0"><span className="opacity-60 block text-[10px] uppercase font-black">Email</span><span className="font-bold truncate block">{adm.email || '—'}</span></div>
+                        <div className="min-w-0"><span className="opacity-60 block text-[10px] uppercase font-black">Instagram</span><span className="font-bold truncate block">{adm.instagram || '—'}</span></div>
+                        <div className="min-w-0"><span className="opacity-60 block text-[10px] uppercase font-black">Dept &amp; Batch</span><span className="font-bold truncate block">{adm.department || '—'} {adm.batch ? `· ${adm.batch}` : ''}</span></div>
                       </div>
                       <div className="flex flex-wrap gap-2">
                         <a href={`tel:${adm.phone.replace(/[^0-9+]/g, '')}`} className="px-3 py-1.5 rounded-xl border-2 border-black bg-white text-black text-xs font-black">Call</a>
@@ -2017,16 +1810,16 @@ export default function SuperAdminPage() {
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <h2 className="text-lg font-black font-arc-display uppercase">
-                      Club Submissions ({submittedEvents.length})
+                      Event Submissions ({submittedEvents.length})
                     </h2>
                     <span className="text-xs font-bold opacity-70">
                       Approve pending events to publish them live on the website
                     </span>
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                     {submittedEvents.map((ev) => (
-                      <div key={ev.id} className="space-y-3">
-                        <MainEventCard event={ev} />
+                      <div key={ev.id} className="space-y-2.5 max-w-[260px] w-full mx-auto">
+                        <SocialEventCard event={ev} />
                         <div className="flex items-center gap-2.5 max-w-[400px] mx-auto px-1">
                           {ev.status === 'approved' ? (
                             <span className="px-3 py-1.5 rounded-xl border-2 border-black bg-emerald-500 text-white text-[11px] font-black uppercase inline-flex items-center gap-1.5">
@@ -2102,16 +1895,16 @@ export default function SuperAdminPage() {
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <h2 className="text-lg font-black font-arc-display uppercase">
-                      Club Submissions ({submittedEvents.length})
+                      Event Submissions ({submittedEvents.length})
                     </h2>
                     <span className="text-xs font-bold opacity-70">
                       Approve pending events to publish them live on the website
                     </span>
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                     {submittedEvents.map((ev) => (
-                      <div key={ev.id} className="space-y-3">
-                        <MainEventCard event={ev} />
+                      <div key={ev.id} className="space-y-2.5 max-w-[260px] w-full mx-auto">
+                        <SocialEventCard event={ev} />
                         <div className="flex items-center gap-2.5 max-w-[400px] mx-auto px-1">
                           {ev.status === 'approved' ? (
                             <span className="px-3 py-1.5 rounded-xl border-2 border-black bg-emerald-500 text-white text-[11px] font-black uppercase inline-flex items-center gap-1.5">
@@ -2224,16 +2017,16 @@ export default function SuperAdminPage() {
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <h2 className="text-lg font-black font-arc-display uppercase">
-                      Club Submissions ({submittedEvents.length})
+                      Event Submissions ({submittedEvents.length})
                     </h2>
                     <span className="text-xs font-bold opacity-70">
                       Approve pending events to publish them live on the website
                     </span>
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                     {submittedEvents.map((ev) => (
-                      <div key={ev.id} className="space-y-3">
-                        <MainEventCard event={ev} />
+                      <div key={ev.id} className="space-y-2.5 max-w-[260px] w-full mx-auto">
+                        <SocialEventCard event={ev} />
                         <div className="flex items-center gap-2.5 max-w-[400px] mx-auto px-1">
                           {ev.status === 'approved' ? (
                             <span className="px-3 py-1.5 rounded-xl border-2 border-black bg-emerald-500 text-white text-[11px] font-black uppercase inline-flex items-center gap-1.5">

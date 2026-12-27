@@ -1,177 +1,157 @@
 'use client';
 
 import React, { useState } from 'react';
-import Link from 'next/link';
-import { ArrowRight, Share2, Check, X } from 'lucide-react';
+import { MapPin, Clock, X, ArrowUpRight } from 'lucide-react';
 
 export default function SocialEventCard({ event }) {
-  const [copied, setCopied] = useState(false);
-  const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);
+  const [showJoinModal, setShowJoinModal] = useState(false);
 
-  const handleShare = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(window.location.origin + `/events/${event.id}`);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
-  };
-  // Helper to extract day, month, and time
-  // e.g. "Fri, Nov 20, 2026", "4:00 PM - 10:00 PM"
   const parseDate = (dateStr) => {
     if (!dateStr) return { day: '20', month: 'NOV' };
     const parts = dateStr.replace(',', '').split(' ');
-    // Look for number and month name
     let day = '20';
     let month = 'NOV';
     for (const part of parts) {
-      if (!isNaN(parseInt(part)) && parseInt(part) < 32) {
+      if (!isNaN(parseInt(part, 10)) && parseInt(part, 10) < 32) {
         day = part;
-      } else if (part.length >= 3 && isNaN(parseInt(part)) && !part.includes('202')) {
-        month = part.toUpperCase().slice(0, 4);
+      } else if (part.length >= 3 && isNaN(parseInt(part, 10)) && !part.includes('202')) {
+        month = part.toUpperCase().slice(0, 3);
       }
     }
     return { day, month };
   };
 
-  const parseTime = (timeStr) => {
-    return '4 PM';
-  };
-
   const { day, month } = parseDate(event.date);
-  const startTime = event.time ? event.time.split('-')[0].trim() : parseTime(event.time);
-  const accentColor = event.accentColor || '#E11D48';
 
   return (
-    <div className="w-full max-w-[420px] mx-auto bg-white rounded-[32px] p-4 shadow-[0_15px_35px_rgba(0,0,0,0.08)] border border-black/10 flex flex-col justify-between font-arc-display select-none transition-all duration-300 hover:shadow-xl hover:-translate-y-1">
-      
-      {/* 1. TOP IMAGE */}
-      <div className="relative aspect-[16/10] w-full rounded-[24px] overflow-hidden">
-        <img 
-          src={event.image} 
-          alt={event.title}
-          className="w-full h-full object-cover"
+    <>
+      <div className="relative w-full max-w-[360px] mx-auto group select-none">
+        {/* Tilted Neo-Brutalist Backing Card */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 rounded-[24px] bg-[#E11D48] border-[2.5px] border-[#881337] -rotate-[2deg] translate-y-1 pointer-events-none transition-transform duration-300 group-hover:-rotate-[3deg]"
         />
-        {/* Subtle Badge */}
-        {event.badge && (
-          <div className="absolute top-3 left-3 bg-black/60 backdrop-blur-md text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider border border-white/20">
-            {event.badge}
-          </div>
-        )}
-        {/* Share button (replaces wishlist/bookmark) */}
-        <div className="absolute top-3 right-3">
-          <button 
-            onClick={handleShare}
-            aria-label="Share event link"
-            className="w-8 h-8 rounded-full bg-white/95 backdrop-blur-md flex items-center justify-center text-[#E11D48] hover:bg-white shadow-sm cursor-pointer transition-transform hover:scale-110 active:scale-95"
-          >
-            {copied ? <Check size={14} className="text-emerald-600 stroke-[2.5]" /> : <Share2 size={14} className="stroke-[2.2]" />}
-          </button>
-        </div>
-      </div>
 
-      {/* 2. MIDDLE CONTENT: Left Date Pill + Right Details */}
-      <div className="flex items-center gap-4 mt-4 mb-3 px-1">
-        
-        {/* Left Stacked Date Badge */}
-        <div className="w-[72px] shrink-0 flex flex-col items-center">
-          {/* Red Date Box */}
-          <div
-            className="w-full text-white rounded-2xl py-2 flex flex-col items-center justify-center shadow-sm"
-            style={{ backgroundColor: accentColor }}
-          >
-            <span className="text-2xl font-black leading-none">{day}</span>
-            <span className="text-[10.5px] font-bold tracking-wider mt-0.5 uppercase">{month}</span>
-          </div>
-          {/* Soft Red Time Pill */}
-          <div
-            className="w-full text-[11px] font-extrabold py-1 rounded-xl text-center mt-1 border"
-            style={{
-              backgroundColor: `${accentColor}15`,
-              color: accentColor,
-              borderColor: `${accentColor}30`,
-            }}
-          >
-            {startTime}
-          </div>
-        </div>
+        {/* Main Compact 4:5 Fused Image Card */}
+        <div className="relative w-full aspect-[4/5] rounded-[24px] border-[2.5px] border-[#881337] shadow-[5px_5px_0px_#881337] overflow-hidden bg-gradient-to-br from-[#881337] via-[#BE123C] to-[#111312] transition-transform duration-300 group-hover:-translate-y-1">
+          {event.image ? (
+            <img
+              src={event.image}
+              alt={event.title}
+              className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center p-5 text-center">
+              <span className="font-arc-display text-2xl sm:text-3xl font-black text-white/90 leading-tight">
+                {event.title}
+              </span>
+            </div>
+          )}
 
-        {/* Right Event Info */}
-        <div className="flex-1 min-w-0 flex flex-col justify-center">
-          {/* Title */}
-          <Link href={`/events/${event.id}`}>
-            <h3 className="font-extrabold text-[18px] text-[#000000] leading-snug line-clamp-2 hover:text-[#E11D48] transition-colors">
+          {/* Clean Top Bar: Date Sticker + Category Badge (No Heart Icon) */}
+          <div className="absolute inset-x-0 top-0 p-2.5 flex items-start justify-between gap-2 z-10">
+            <div className="bg-white p-[3px] rounded-[11px] border-2 border-[#881337] shadow-[2px_2px_0px_#881337] -rotate-[3deg] shrink-0">
+              <div className="w-9 h-9 rounded-[7px] bg-[#E11D48] flex flex-col items-center justify-center text-white">
+                <span className="font-arc-display text-sm font-black leading-none text-[#FEF08A]">{day}</span>
+                <span className="font-arc-mono text-[7.5px] font-bold tracking-widest uppercase leading-none mt-0.5">{month}</span>
+              </div>
+            </div>
+
+            <span className="font-arc-mono text-[9px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#FEF08A] text-[#881337] border-2 border-[#881337] shadow-[2px_2px_0px_#881337] truncate max-w-[130px]">
+              {event.badge || event.category || 'EVENT'}
+            </span>
+          </div>
+
+          {/* Compact Bottom Overlay with Clear Details */}
+          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/90 to-transparent pt-12 px-3 pb-3 flex flex-col gap-1.5">
+            <h3 className="font-arc-display text-[15px] sm:text-base font-black text-white leading-tight line-clamp-1">
               {event.title}
             </h3>
-          </Link>
 
-          {/* Organiser line with party popper / badge */}
-          <p className="text-[#EA580C] text-xs font-bold flex items-center gap-1.5 mt-1.5 truncate">
-            <span>🎉</span>
-            <span className="truncate">Organised by {event.club}</span>
-          </p>
+            <div className="space-y-0.5">
+              {(event.venue || event.location) && (
+                <p className="flex items-center gap-1 text-[11px] font-medium text-neutral-200 truncate">
+                  <MapPin size={11} className="shrink-0 text-[#FEF08A]" />
+                  <span className="truncate">{event.venue || event.location}</span>
+                </p>
+              )}
+              {event.time && (
+                <p className="flex items-center gap-1 text-[11px] font-medium text-neutral-300 truncate">
+                  <Clock size={11} className="shrink-0 text-[#FEF08A]" />
+                  <span className="truncate">{event.date} · {event.time}</span>
+                </p>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1.5 mt-0.5 border-t border-white/15">
+              <span className="font-arc-mono text-[9px] font-bold uppercase tracking-wider text-neutral-300 truncate">
+                {event.club || 'Afterclass'}
+              </span>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowJoinModal(true);
+                }}
+                className="shrink-0 px-3 py-1.5 rounded-lg bg-[#E11D48] hover:bg-[#BE123C] text-white font-arc-display text-[10.5px] font-black uppercase tracking-wider border border-[#FEF08A] flex items-center gap-0.5 transition-all active:scale-95 cursor-pointer"
+              >
+                <span>Join</span>
+                <ArrowUpRight size={11} className="stroke-[2.8]" />
+              </button>
+            </div>
+          </div>
         </div>
-
       </div>
 
-      {/* 3. BOTTOM ACTION BAR: Red Join Pill Button */}
-      <div className="pt-2 px-1">
-        <button 
-          onClick={() => setShowWhatsAppModal(true)}
-          className="w-full bg-[#E11D48] hover:bg-[#BE123C] active:scale-[0.98] text-white font-extrabold text-sm py-2.5 px-4 rounded-full flex items-center justify-center gap-3 shadow-md transition-all group cursor-pointer"
+      {/* WhatsApp Join Modal */}
+      {showJoinModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm"
+          onClick={() => setShowJoinModal(false)}
         >
-          <span>Join</span>
-          <span className="w-6 h-6 rounded-full bg-white text-[#E11D48] flex items-center justify-center group-hover:translate-x-1 transition-transform">
-            <ArrowRight size={13} className="stroke-[3]" />
-          </span>
-        </button>
-      </div>
-
-      {/* WhatsApp Modal Pop-up */}
-      {showWhatsAppModal && (
-        <div 
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
-          onClick={() => setShowWhatsAppModal(false)}
-        >
-          <div 
-            className="w-full max-w-[360px] bg-white rounded-[32px] p-7 shadow-[0_25px_60px_rgba(0,0,0,0.3)] relative border-2 border-black flex flex-col items-center text-center font-arc-display animate-in zoom-in-95 duration-200"
+          <div
+            className="w-full max-w-[380px] bg-white rounded-[32px] p-6 sm:p-7 shadow-[0_25px_60px_rgba(0,0,0,0.35)] relative border-2 border-[#881337] flex flex-col items-center text-center font-arc-display"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Close Button */}
             <button
-              onClick={() => setShowWhatsAppModal(false)}
-              className="absolute top-4 right-4 w-8 h-8 rounded-full bg-black/5 hover:bg-black/10 text-gray-500 hover:text-black flex items-center justify-center cursor-pointer transition-colors"
+              type="button"
+              onClick={() => setShowJoinModal(false)}
+              className="absolute top-4 right-4 w-8 h-8 rounded-full bg-[#FFF1F2] hover:bg-[#E11D48] text-[#E11D48] hover:text-white flex items-center justify-center cursor-pointer transition-colors"
               aria-label="Close"
             >
               <X size={16} className="stroke-[2.5]" />
             </button>
 
-            {/* WhatsApp Green Icon */}
-            <div className="w-20 h-20 rounded-full bg-[#25D366] text-white flex items-center justify-center shadow-[0_12px_28px_rgba(37,211,102,0.38)] mb-6 mt-1">
-              <svg 
-                className="w-11 h-11 fill-current drop-shadow-xs" 
-                viewBox="0 0 24 24" 
-                xmlns="http://www.w3.org/2000/svg"
-              >
-                <path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0 0 12.04 2zm.01 1.67c2.2 0 4.26.86 5.82 2.42a8.18 8.18 0 0 1 2.41 5.82c0 4.54-3.7 8.24-8.24 8.24-1.42 0-2.82-.37-4.06-1.08l-.29-.17-3.12.82.83-3.04-.19-.3a8.21 8.21 0 0 1-1.26-4.47c0-4.54 3.7-8.24 8.24-8.24zm4.52 11.64c-.25-.12-1.47-.72-1.7-.81-.23-.08-.39-.12-.56.12-.17.25-.64.81-.79.97-.14.17-.29.19-.54.06-.25-.12-1.05-.39-2-1.24-.74-.66-1.24-1.47-1.39-1.72-.14-.25-.02-.38.11-.5.11-.11.25-.29.37-.43.12-.14.17-.25.25-.41.08-.17.04-.31-.02-.43-.06-.12-.56-1.35-.77-1.85-.2-.49-.41-.42-.56-.43h-.48c-.17 0-.44.06-.67.31-.23.25-.88.86-.88 2.1 0 1.24.9 2.44 1.03 2.61.12.17 1.78 2.72 4.31 3.81.6.26 1.07.42 1.44.54.61.19 1.16.17 1.6.1.49-.07 1.47-.6 1.68-1.18.21-.58.21-1.07.15-1.18-.06-.12-.22-.19-.47-.31z" />
-              </svg>
-            </div>
+            <span className="font-arc-mono text-[10px] font-bold uppercase tracking-widest text-[#881337] bg-[#FEF08A] px-3 py-0.5 rounded-full border border-[#881337] mb-2 mt-2">
+              {event.badge || 'Campus Event'}
+            </span>
 
-            {/* Join WhatsApp Button */}
-            <a 
-              href="https://chat.whatsapp.com/" 
-              target="_blank" 
+            <h4 className="font-extrabold text-xl text-[#0F172A] leading-snug mb-1">
+              {event.title}
+            </h4>
+
+            <p className="font-sans text-xs text-[#64748B] font-medium mb-4">
+              {event.date}{event.time ? ` · ${event.time}` : ''}{event.venue ? ` · ${event.venue}` : ''}
+            </p>
+
+            {event.description && (
+              <p className="font-sans text-xs text-[#334155] leading-relaxed mb-5">
+                {event.description}
+              </p>
+            )}
+
+            <a
+              href={event.whatsappGroup || `https://wa.me/?text=${encodeURIComponent(`Hi! I'd like to join ${event.title} on Afterclass.`)}`}
+              target="_blank"
               rel="noopener noreferrer"
-              className="w-full bg-[#25D366] hover:bg-[#20ba59] active:scale-[0.98] text-white font-extrabold text-base py-3 px-6 rounded-full flex items-center justify-center gap-2 shadow-md shadow-[#25D366]/30 transition-all cursor-pointer"
+              className="w-full bg-[#25D366] hover:bg-[#1ebe5d] active:scale-[0.98] text-white font-extrabold text-sm py-3 px-6 rounded-2xl flex items-center justify-center gap-2 border-2 border-[#881337] shadow-[3px_3px_0px_#881337] transition-all cursor-pointer"
             >
-              <span>Join WhatsApp</span>
+              <span>Join WhatsApp Group</span>
             </a>
           </div>
         </div>
       )}
-
-    </div>
+    </>
   );
 }
-
